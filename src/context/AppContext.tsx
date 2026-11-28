@@ -1180,6 +1180,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const reviewReimbursement = (id: string, status: Reimbursement['status'], remarks?: string) => {
+    const claim = reimbursements.find(r => r.id === id);
     setReimbursements(prev => prev.map(r => r.id === id ? {
       ...r,
       status,
@@ -1187,6 +1188,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       approvalRemarks: remarks,
       paidDate: status === 'paid' ? todayDateStr : r.paidDate
     } : r));
+
+    // Idempotent Finance Ledger Synchronization:
+    // When an expense claim is settled / paid, exactly one corresponding expense entry is created in the Finance Ledger
+    if (status === 'paid' && claim) {
+      const cleanCode = claim.reimbursementCode.startsWith('CLM-') ? claim.reimbursementCode : `CLM-${claim.reimbursementCode}`;
+      const expCode = `EXP-${cleanCode}`;
+      setExpenses(prev => {
+        if (prev.some(x => x.expenseCode === expCode || (x as any).reimbursementId === claim.id)) {
+          return prev;
+        }
+        const newExp: Expense = {
+          id: `exp-clm-${claim.id}`,
+          expenseCode: expCode,
+          date: todayDateStr,
+          category: `Reimbursement: ${claim.category}`,
+          amount: claim.amount,
+          description: `Settled claim ${claim.reimbursementCode}: ${claim.description}`,
+          employeeId: claim.employeeId,
+          status: 'paid',
+          approvedBy: currentUser.name,
+          paymentMethod: 'Bank Transfer',
+          reimbursementId: claim.id
+        } as any;
+        return [newExp, ...prev];
+      });
+      addAuditLog('FINANCE_LEDGER_SYNC', claim.reimbursementCode, `Created ledger expense for settled claim ₹${claim.amount}`);
+    }
+
     addAuditLog(`REIMBURSEMENT_${status.toUpperCase()}`, id, `Reimbursement ${id} changed to ${status}`);
     pushNotification(`Reimbursement ${status}`, `Reimbursement marked as ${status}.`, 'reimbursement', 'reimbursements');
   };

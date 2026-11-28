@@ -36,7 +36,7 @@ export const TAB_ACCESS: Record<string, string[]> = {
   crm: [SA, AD, MG, PM, EM], leads: [SA, AD, MG, PM, EM], clients: [SA, AD, MG, PM, FN],
   deals_quotations: [SA, AD, MG, PM, FN], deals_agreements: [SA, AD, MG, PM, FN],
   deals_installments: [SA, AD, FN], deals_settings: [SA, AD, FN],
-  deals_sow: [SA, AD, MG, PM], deals_templates: [SA, AD, MG, PM],
+  deals_templates: [SA, AD, MG, PM],
   projects: [SA, AD, HR, MG, PM, EM], task_operations: [SA, AD, HR, MG, PM],
   my_tasks: ALL,
   billing: [SA, AD, FN],
@@ -57,7 +57,7 @@ const addRole = (role: string, tabs: string[]) => tabs.forEach((t) => { TAB_ACCE
 const removeRole = (role: string, tabs: string[]) => tabs.forEach((t) => { TAB_ACCESS[t] = (TAB_ACCESS[t] || []).filter((r) => r !== role); });
 addRole(MG, Object.keys(TAB_ACCESS).filter((t) => t !== 'audit_settings'));
 removeRole(PM, ['crm', 'leads', 'clients', 'deals_quotations', 'deals_agreements', 'deals_installments', 'deals_settings', 'billing', 'client_reimbursements', 'business_finance', 'finance_desk', 'field_force_desk', 'field_force', 'field_gps', 'hr_desk', 'employees', 'hr_onboarding']);
-addRole(PM, ['pm_desk', 'projects', 'task_operations', 'my_tasks', 'deals_sow', 'deals_templates', 'document_center', 'employee_desk', 'attendance', 'leave', 'hr_payroll', 'reimbursements', 'access_admin']);
+addRole(PM, ['pm_desk', 'projects', 'task_operations', 'my_tasks', 'deals_templates', 'document_center', 'employee_desk', 'attendance', 'leave', 'hr_payroll', 'reimbursements', 'access_admin']);
 // AGENCYOS_V2_PART23: claim permissions, switchable ON / OFF in Users & Login > Permission matrix.
 TAB_ACCESS.approve_claims = [SA];          // approve / reject reimbursement claims
 TAB_ACCESS.view_all_claims = [SA, AD, FN]; // see everyone's claims (others see only their own)

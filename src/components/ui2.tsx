@@ -71,8 +71,16 @@ export const Tabs: React.FC<{ tabs: [string, string][]; value: string; onChange:
   </div>
 );
 
-export const Empty: React.FC<{ text: string }> = ({ text }) => (
+export const Empty: React.FC<{ text: string; action?: { label: string; onClick: () => void }; children?: React.ReactNode }> = ({ text, action, children }) => (
   <div className="py-10 text-center">
     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">{text}</p>
+    {action && (
+      <div className="mt-3">
+        <button onClick={action.onClick} className="inline-flex items-center px-3.5 py-1.5 bg-[#0B1738] hover:bg-[#142754] text-white text-xs font-semibold rounded-lg shadow-xs cursor-pointer">
+          {action.label}
+        </button>
+      </div>
+    )}
+    {children}
   </div>
 );

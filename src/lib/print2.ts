@@ -1,9 +1,9 @@
-﻿// Printable receipts, agreements and scopes of work (uses printHtml from print.ts).
+// Printable receipts and agreements (uses printHtml from print.ts).
 import { CompanyConfig } from '../types';
 import { printHtml } from './print';
 import { inr, rupeesInWords } from './money';
 import { fmtDate } from './dates';
-import { AgreementClause, SowContent } from './crmTypes';
+import { AgreementClause } from './crmTypes';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const kv = (rows: [string, unknown][]) => `<div class="kv">${rows.map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v ?? '-')}</div>`).join('')}</div>`;
@@ -31,22 +31,4 @@ export function printAgreement(c: CompanyConfig, d: {
 ${kv([['Agreement no.', d.number], ['Version', d.version], ['Client', d.clientName], ['Client address', d.clientAddress], ['Start date', fmtDate(d.startDate)], ['End date', fmtDate(d.endDate)], ['Contract value', inr(d.value)], ['Title', d.title]])}
 <div class="body">${esc(d.terms)}</div>${clauses}${sched}
 <div class="sign"><div>For ${esc(c.name)}<br><br><br>Authorised signatory</div><div>For ${esc(d.clientName)}<br><br><br>Signature &amp; date</div></div>`);
-}
-
-export function printSow(c: CompanyConfig, d: {
-  number: string; title: string; clientName: string; projectName?: string; version: number; status: string;
-  content: SowContent; team: string[]; approvedBy?: string; approvedOn?: string;
-}) {
-  const s = d.content;
-  const ms = s.milestones.length ? `<table><tr><th>Milestone</th><th>Due date</th><th class="r">Amount</th><th>Status</th></tr>${s.milestones.map((m) => `<tr><td>${esc(m.title)}</td><td>${fmtDate(m.dueDate)}</td><td class="r">${m.amount ? inr(m.amount) : '-'}</td><td>${m.done ? 'Done' : 'Open'}</td></tr>`).join('')}</table>` : '<p class="muted">No milestones.</p>';
-  printHtml(`SOW ${d.number}`, c, `<h2>Scope of work</h2>
-${kv([['SOW no.', d.number], ['Version', d.version], ['Client', d.clientName], ['Project', d.projectName], ['Status', d.status], ['Team', d.team.join(', ')]])}
-<h3>Objectives</h3><div class="body">${esc(s.objectives)}</div>
-<h3>Deliverables</h3><ol>${s.deliverables.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
-<h3>Milestones</h3>${ms}
-<h3>Timeline</h3><div class="body">${esc(s.timeline)}</div>
-<h3>Assumptions</h3><div class="body">${esc(s.assumptions)}</div>
-<h3>Out of scope</h3><div class="body">${esc(s.exclusions)}</div>
-${d.approvedBy ? `<p><b>Approved by client:</b> ${esc(d.approvedBy)} on ${fmtDate(d.approvedOn)}</p>` : ''}
-<div class="sign"><div>For ${esc(c.name)}<br><br><br>Authorised signatory</div><div>Client approval<br><br><br>Signature &amp; date</div></div>`);
 }

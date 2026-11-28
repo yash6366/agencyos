@@ -1,4 +1,4 @@
-﻿// AgencyOS v2 Part 3: quotation extras, agreements, installments, SOW, templates, GPS.
+// AgencyOS v2 Part 3: quotation extras, agreements, installments, SOW, templates, GPS.
 import { StoredFile } from './hrTypes';
 
 export interface QuotationRevision { rev: number; at: string; by: string; total: number; note: string; snapshot: string }
@@ -44,16 +44,6 @@ export interface InstallmentPayment {
 }
 
 export interface Milestone { id: string; title: string; dueDate: string; amount: number; done: boolean }
-export interface SowContent {
-  objectives: string; deliverables: string[]; exclusions: string; timeline: string; assumptions: string;
-  milestones: Milestone[]; assignedEmployeeIds: string[];
-}
-export interface ScopeOfWork {
-  id: string; sowNumber: string; clientId: string; projectId?: string; agreementId?: string; title: string;
-  version: number; status: 'draft' | 'sent' | 'approved' | 'rejected';
-  content: SowContent; history: { version: number; at: string; by: string; note: string; content: SowContent }[];
-  clientApprovedBy?: string; clientApprovedOn?: string;
-}
 
 export interface TemplateTask { title: string; days: number; hours: number }
 export interface ProjectTemplate { id: string; name: string; description: string; tasks: TemplateTask[]; deliverables: string[] }

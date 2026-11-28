@@ -19,6 +19,7 @@ import { TEMPLATES as DOC_TEMPLATES } from '../lib/docTemplates';
 import { docHtml } from './DocumentCenter';
 import { letterPage, openBrandDoc } from '../lib/brandDocs';
 import { toast } from '../os/OsUi';
+import { Empty } from './ui2';
 
 // ---------- small UI helpers (Tailwind, matches the rest of the app) ----------
 const inputCls = 'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#0B1738]';
@@ -122,7 +123,8 @@ export const HrPayrollModule: React.FC<{ initialTab?: Tab }> = ({ initialTab = '
   const isHR = ['super_admin', 'admin', 'hr'].includes(currentRole);
   const isFin = currentRole === 'finance'; // AGENCYOS_V2_PART4
   const canPay = ['super_admin', 'admin', 'finance'].includes(currentRole);
-  const [tab, setTab] = useState<Tab>(isHR ? initialTab : isFin ? 'payroll' : 'my_payslips');
+  const isPersonalPayslipsOnly = initialTab === 'my_payslips';
+  const [tab, setTab] = useState<Tab>(isPersonalPayslipsOnly ? 'my_payslips' : (isHR ? initialTab : isFin ? 'payroll' : 'my_payslips'));
 
   const [onboarding, setOnboarding] = usePersisted<Record<string, OnboardingRecord>>('paa_x_onboarding', {});
   const [docs, setDocs] = usePersisted<EmployeeDocument[]>('paa_x_employee_docs', []);
@@ -256,6 +258,9 @@ export const HrPayrollModule: React.FC<{ initialTab?: Tab }> = ({ initialTab = '
     if (missing.length) { toast(`Finalise attendance for ${MONTH_NAMES[m - 1]} ${y} first. Not finalised: ${missing.map((e) => e.name).join(', ')}`, 'error'); return; }
     const existing = runFor(y, m);
     if (existing && ['partially_paid', 'paid'].includes(existing.status)) { toast('Salaries for this month are already paid. Add corrections to next month as adjustments.', 'error'); return; }
+    if (existing && existing.status === 'approved') {
+      if (!confirm(`Payroll for ${MONTH_NAMES[m - 1]} ${y} is already approved. Recalculating will reset approval and require re-authorization. Proceed?`)) return;
+    }
     const adjustments = existing?.adjustments || [];
     const monthEnd = `${y}-${String(m).padStart(2, '0')}-${String(daysInMonth(y, m)).padStart(2, '0')}`;
     const slips: PayrollSlip[] = activeEmployees.map((e, i) => {
@@ -341,6 +346,96 @@ export const HrPayrollModule: React.FC<{ initialTab?: Tab }> = ({ initialTab = '
       {employees.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.employeeId}){e.status === 'inactive' ? ' - inactive' : ''}</option>)}
     </select>
   );
+
+  // Dedicated Employee Self-Service Experience for /my-payslips
+  if (isPersonalPayslipsOnly) {
+    const mine = runs
+      .filter((r) => ['approved', 'partially_paid', 'paid'].includes(r.status))
+      .flatMap((r) => r.slips.filter((s) => s.employeeId === currentUser.id).map((s) => ({ r, s })))
+      .sort((a, b) => b.r.year - a.r.year || b.r.month - a.r.month);
+
+    const totalYtdNet = mine.reduce((acc, { s }) => acc + s.net, 0);
+    const latestSlip = mine[0];
+    const userBank = bank[currentUser.id];
+
+    return (
+      <div className="space-y-5">
+        <div className="pb-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[#0B1738] dark:bg-[#F5B82E]"></span>
+            <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">My Payslips</h2>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Personal salary statements, itemized statutory deductions, and bank disbursement history.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className={card}>
+            <div className="text-[11px] text-slate-500">Available Payslips</div>
+            <div className="text-lg font-black text-slate-900 dark:text-white">{mine.length}</div>
+          </div>
+          <div className={card}>
+            <div className="text-[11px] text-slate-500">Latest Net Disbursed</div>
+            <div className="text-lg font-black text-emerald-600 dark:text-emerald-400">{latestSlip ? inr(latestSlip.s.net) : '—'}</div>
+          </div>
+          <div className={card}>
+            <div className="text-[11px] text-slate-500">YTD Net Earnings</div>
+            <div className="text-lg font-black text-slate-900 dark:text-white">{inr(totalYtdNet)}</div>
+          </div>
+          <div className={card}>
+            <div className="text-[11px] text-slate-500">Direct Deposit Bank</div>
+            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              {userBank ? `${userBank.bankName || 'Bank'} (•${userBank.accountNumber.slice(-4)})` : 'On file with HR'}
+            </div>
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-3">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white">Official Payslip Register</h3>
+            <span className="text-xs text-slate-400 font-mono">{currentUser.employeeId} • {currentUser.name}</span>
+          </div>
+          {mine.length === 0 ? (
+            <Empty text="No payslips published yet. Approved monthly payslips will be available here immediately once signed off by HR and Finance." />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    {['Payroll Period', 'Payable / Total Days', 'Gross Earnings', 'Deductions', 'Net Payable', 'Disbursement Status', 'Actions'].map((h) => (
+                      <th key={h} className={th}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {mine.map(({ r, s }) => (
+                    <tr key={s.id} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className={td}>
+                        <div className="font-bold text-slate-900 dark:text-white">{MONTH_NAMES[r.month - 1]} {r.year}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{s.slipNumber}</div>
+                      </td>
+                      <td className={td}>{s.payableDays} / {s.workingDays} days</td>
+                      <td className={td}>{inr(s.gross)}</td>
+                      <td className={td}>{inr(s.totalDeductions)}</td>
+                      <td className={`${td} font-bold text-slate-900 dark:text-white`}>{inr(s.net)}</td>
+                      <td className={td}>
+                        <Badge v={s.paymentStatus} />
+                        {s.paidOn && <div className="text-[10px] text-slate-400">{fmtDate(s.paidOn)} {s.paymentMode || ''}</div>}
+                      </td>
+                      <td className={td}>
+                        <button className={btnGhost} onClick={() => printSlip(r, s)}>Download PDF</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -528,6 +623,8 @@ export const HrPayrollModule: React.FC<{ initialTab?: Tab }> = ({ initialTab = '
       {tab === 'payroll' && (() => {
         const r = runFor(ym.y, ym.m);
         const sum = (k: 'gross' | 'totalDeductions' | 'net' | 'employerPf' | 'employerEsi') => round2((r?.slips || []).reduce((t, s) => t + s[k], 0));
+        const finCount = activeEmployees.filter((e) => months.some((x) => x.employeeId === e.id && x.year === ym.y && x.month === ym.m && x.status === 'finalised')).length;
+        const missingCount = activeEmployees.length - finCount;
         return (
           <div className="space-y-4">
             <div className={`${card} flex flex-wrap items-center justify-between gap-3`}>
@@ -540,6 +637,17 @@ export const HrPayrollModule: React.FC<{ initialTab?: Tab }> = ({ initialTab = '
                 {isHR && r && ['draft', 'calculated'].includes(r.status) && <button className={btnGhost} onClick={() => setModal('adj')}>Add bonus / deduction</button>}
               </div>
             </div>
+            {missingCount > 0 && (
+              <div className="text-xs text-amber-800 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-lg p-3 font-medium">
+                <strong>Attendance Pre-Check:</strong> {missingCount} of {activeEmployees.length} active employees have unfinalised attendance for {MONTH_NAMES[ym.m - 1]} {ym.y}. Go to "Finalise Attendance" to review and lock all records before calculating payroll.
+              </div>
+            )}
+            {r?.status === 'approved' && (
+              <div className="text-xs text-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-lg p-3 font-medium flex items-center justify-between">
+                <span><strong>Payroll Approved & Locked:</strong> Authorized by {r.approvedBy} on {r.approvedAt}. Payslips are published to personal portals.</span>
+                <span className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider">Locked</span>
+              </div>
+            )}
             {r?.needsRecalculation && <div className={`${card} text-xs text-rose-600 font-semibold`}>Attendance changed after this payroll was calculated. {['paid', 'partially_paid'].includes(r.status) ? 'Salaries are already paid: add the difference as an adjustment next month.' : 'Recalculate before approving.'}</div>}
             {!r ? <div className={`${card} text-xs text-slate-500`}>No payroll for {MONTH_NAMES[ym.m - 1]} {ym.y} yet. Finalise attendance for the month, then click Calculate payroll.</div> : (
               <>

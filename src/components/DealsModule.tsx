@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Quotation, QuotationItem, Agreement, Client } from '../types';
 import {
-  QuotationExtra, AgreementExtra, AgreementClause, Installment, InstallmentPayment, ScopeOfWork, SowContent,
+  QuotationExtra, AgreementExtra, AgreementClause, Installment, InstallmentPayment,
   ProjectTemplate, ProjectChange, DealSettings, DEFAULT_DEAL_SETTINGS, Milestone,
 } from '../lib/crmTypes';
 import { useShared, uid, nowStamp, addMonthsIso, readKey } from '../lib/sharedStore';
@@ -17,15 +17,15 @@ import { saveFile, openStoredFile } from '../lib/fileStore';
 import { StoredFile } from '../lib/hrTypes';
 import { inr, round2 } from '../lib/money';
 import { localDate, fmtDate, addDaysIso, daysBetween } from '../lib/dates';
-import { printReceipt, printAgreement, printSow } from '../lib/print2';
+import { printReceipt, printAgreement } from '../lib/print2';
 import { inputCls, btnPrimary, btnGhost, btnGood, btnBad, card, th, td, Badge, Field, Modal, Tabs, Empty } from './ui2';
 import { toast } from '../os/OsUi';
 
-export type DealsTab = 'quotations' | 'agreements' | 'installments' | 'sow' | 'templates' | 'settings';
+export type DealsTab = 'quotations' | 'agreements' | 'installments' | 'templates' | 'settings';
 
 const K = {
   qx: 'paa_x_quotation_extras', ax: 'paa_x_agreement_extras', inst: 'paa_x_installments', pay: 'paa_x_installment_payments',
-  sow: 'paa_x_sows', tpl: 'paa_x_project_templates', set: 'paa_x_deal_settings',
+  tpl: 'paa_x_project_templates', set: 'paa_x_deal_settings',
 };
 
 const DEFAULT_TEMPLATES: ProjectTemplate[] = [
@@ -34,8 +34,6 @@ const DEFAULT_TEMPLATES: ProjectTemplate[] = [
   { id: 'tpl-web', name: 'Website Development', description: 'Design and build a business website.', deliverables: ['Sitemap & wireframes', 'UI design (5 pages)', 'Responsive website', 'Basic SEO setup', 'Handover & training'],
     tasks: [{ title: 'Requirement gathering', days: 3, hours: 4 }, { title: 'Sitemap & wireframes', days: 7, hours: 10 }, { title: 'UI design', days: 15, hours: 24 }, { title: 'Development', days: 30, hours: 60 }, { title: 'Testing & fixes', days: 35, hours: 12 }, { title: 'Go-live & handover', days: 40, hours: 4 }] },
 ];
-
-const emptySow = (): SowContent => ({ objectives: '', deliverables: [], exclusions: '', timeline: '', assumptions: '', milestones: [], assignedEmployeeIds: [] });
 
 const instStatus = (i: Installment, paid: number, today: string) =>
   paid >= i.amount - 0.5 ? 'paid' : paid > 0 ? (i.dueDate < today ? 'overdue' : 'partially_paid') : i.dueDate < today ? 'overdue' : daysBetween(today, i.dueDate) <= 7 ? 'due_soon' : 'pending';
@@ -62,7 +60,7 @@ export function buildSchedule(total: number, startDate: string, advancePercent: 
 const DCtx = React.createContext<ReturnType<typeof useDealsState>>(null as never);
 const useD = () => React.useContext(DCtx);
 
-function useDealsState(initialTab: DealsTab) {
+function useDealsState(initialTab: DealsTab, onCreateQuotation?: () => void) {
   const app = useApp();
   const { quotations, agreements, clients, projects, employees, invoices, company, currentUser, currentRole,
     updateQuotation, updateAgreement, addAgreement, addProject, addTask, addInvoice, addPayment, notify, logAudit } = app;
@@ -76,7 +74,6 @@ function useDealsState(initialTab: DealsTab) {
   const [ax, setAx] = useShared<AgreementExtra[]>(K.ax, []);
   const [inst, setInst] = useShared<Installment[]>(K.inst, []);
   const [pays, setPays] = useShared<InstallmentPayment[]>(K.pay, []);
-  const [sows, setSows] = useShared<ScopeOfWork[]>(K.sow, []);
   const [tpls, setTpls] = useShared<ProjectTemplate[]>(K.tpl, DEFAULT_TEMPLATES);
   const [settings, setSettings] = useShared<DealSettings>(K.set, DEFAULT_DEAL_SETTINGS);
   const [msg, setMsg] = useState('');
@@ -118,13 +115,10 @@ function useDealsState(initialTab: DealsTab) {
     updateAgreement(agr.id, { projectId: prj.id });
     saveAx({ ...getAx(agr), value: q.total, agreementId: agr.id });
     createSchedule(agr.id, q.clientId, buildSchedule(q.total, start, x.advancePercent, x.installmentCount, x.frequency));
-    const sow: ScopeOfWork = { id: uid('sow'), sowNumber: `PAA-SOW-${String(Date.now()).slice(-5)}`, clientId: q.clientId, projectId: prj.id, agreementId: agr.id, title: q.title, version: 1, status: 'draft',
-      content: { ...emptySow(), objectives: q.notes || q.title, deliverables: q.items.map((i) => `${i.description} (${i.quantity} ${i.unit})`) }, history: [] };
-    setSows((p) => [sow, ...p]);
     saveQx({ ...x, agreementId: agr.id, projectId: prj.id });
     updateQuotation(q.id, { status: 'converted' });
-    notify('Quotation converted', `${q.quotationNumber} -> agreement ${agr.agreementNumber}, project ${prj.projectCode}, SOW ${sow.sowNumber}.`, 'system', 'deals_agreements');
-    setMsg(`Converted: agreement ${agr.agreementNumber}, project ${prj.projectCode}, SOW ${sow.sowNumber}, payment schedule created.`);
+    notify('Quotation converted', `${q.quotationNumber} -> agreement ${agr.agreementNumber}, project ${prj.projectCode}.`, 'system', 'deals_agreements');
+    setMsg(`Converted: agreement ${agr.agreementNumber}, project ${prj.projectCode}, payment schedule created.`);
   };
 
   const renew = (a: Agreement) => {
@@ -155,15 +149,17 @@ function useDealsState(initialTab: DealsTab) {
   useEffect(() => { const h = () => setChanges(readKey<ProjectChange[]>('paa_x_project_changes', [])); window.addEventListener('paa-project-changes', h); return () => window.removeEventListener('paa-project-changes', h); }, []);
   const [histProject, setHistProject] = useState('');
 
-  return { quotations, agreements, clients, projects, employees, invoices, company, currentUser, currentRole, updateQuotation, updateAgreement, addAgreement, addProject, addTask, addInvoice, addPayment, notify, logAudit, isFinance, canManage, today, tab, setTab, qx, setQx, ax, setAx, inst, setInst, pays, setPays, sows, setSows, tpls, setTpls, settings, setSettings, msg, setMsg, modal, setModal, close, client, cname, empName, getQx, saveQx, getAx, saveAx, paidOn, createSchedule, convertQuotation, renew, clientFilter, setClientFilter, raiseInvoice, changes, histProject, setHistProject };
+  return { quotations, agreements, clients, projects, employees, invoices, company, currentUser, currentRole, updateQuotation, updateAgreement, addAgreement, addProject, addTask, addInvoice, addPayment, notify, logAudit, isFinance, canManage, today, tab, setTab, qx, setQx, ax, setAx, inst, setInst, pays, setPays, tpls, setTpls, settings, setSettings, msg, setMsg, modal, setModal, close, client, cname, empName, getQx, saveQx, getAx, saveAx, paidOn, createSchedule, convertQuotation, renew, clientFilter, setClientFilter, raiseInvoice, changes, histProject, setHistProject, onCreateQuotation };
 }
 
 const QuotationsTab = () => {
-  const { quotations, currentUser, updateQuotation, logAudit, isFinance, setModal, cname, getQx, saveQx, convertQuotation } = useD();
+  const { quotations, currentUser, updateQuotation, logAudit, isFinance, setModal, cname, getQx, saveQx, convertQuotation, onCreateQuotation } = useD();
   const { openDocument } = useApp();
   return (
   <div className={card}>
-    {quotations.length === 0 ? <Empty text="No quotations yet. Click + Create Quotation above." /> : (
+    {quotations.length === 0 ? (
+      <Empty text="No quotations drafted yet. Click + Create Quotation above to prepare your first quote." action={{ label: '+ Create Quotation', onClick: () => (onCreateQuotation ? onCreateQuotation() : setModal({ kind: 'q_create' })) }} />
+    ) : (
       <div className="overflow-x-auto"><table className="w-full">
         <thead><tr><th className={th}>Quotation</th><th className={th}>Client</th><th className={th}>Total</th><th className={th}>Status</th><th className={th}>Approval</th><th className={th}>Rev.</th><th className={th}>Actions</th></tr></thead>
         <tbody>{quotations.map((q) => {
@@ -498,37 +494,9 @@ const PaymentForm = () => {
   );
 };
 
-const SowTab = () => {
-  const { projects, company, logAudit, canManage, today, sows, setSows, setModal, cname, empName, changes, histProject, setHistProject } = useD();
+const ChangesTab = () => {
+  const { projects, changes, histProject, setHistProject } = useD();
   return (
-  <div className="space-y-4">
-    <div className={card}>
-      <div className="flex justify-between mb-3"><p className="text-xs font-bold">Scopes of work</p>{canManage && <button className={btnPrimary} onClick={() => setModal({ kind: 'sow_new' })}>New SOW</button>}</div>
-      {sows.length === 0 ? <Empty text="No SOWs yet. They are created when a quotation is converted, or click New SOW." /> : (
-        <div className="overflow-x-auto"><table className="w-full">
-          <thead><tr><th className={th}>SOW</th><th className={th}>Client / project</th><th className={th}>Version</th><th className={th}>Milestones</th><th className={th}>Status</th><th className={th}>Actions</th></tr></thead>
-          <tbody>{sows.map((s) => {
-            const prj = projects.find((p) => p.id === s.projectId);
-            const done = s.content.milestones.filter((m) => m.done).length;
-            return (
-              <tr key={s.id} className="border-t border-slate-100 dark:border-slate-800">
-                <td className={td}><b>{s.sowNumber}</b><br />{s.title}</td>
-                <td className={td}>{cname(s.clientId)}<br /><span className="text-slate-400">{prj ? `${prj.projectCode} ${prj.name}` : '-'}</span></td>
-                <td className={td}>v{s.version}</td><td className={td}>{done}/{s.content.milestones.length}</td>
-                <td className={td}><Badge v={s.status} />{s.clientApprovedBy && <div className="text-[10px] text-slate-400">{s.clientApprovedBy}, {fmtDate(s.clientApprovedOn)}</div>}</td>
-                <td className={td}><div className="flex flex-wrap gap-1">
-                  {canManage && <button className={btnGhost} onClick={() => setModal({ kind: 'sow_edit', id: s.id })}>Edit</button>}
-                  {canManage && s.status === 'draft' && <button className={btnGhost} onClick={() => setSows((p) => p.map((y) => (y.id === s.id ? { ...y, status: 'sent' } : y)))}>Mark sent</button>}
-                  {canManage && s.status === 'sent' && <>
-                    <button className={btnGood} onClick={() => { const n = prompt('Approved by (client name)?'); if (n) { setSows((p) => p.map((y) => (y.id === s.id ? { ...y, status: 'approved', clientApprovedBy: n, clientApprovedOn: today } : y))); logAudit('SOW_APPROVED', s.sowNumber, n); } }}>Client approved</button>
-                    <button className={btnBad} onClick={() => setSows((p) => p.map((y) => (y.id === s.id ? { ...y, status: 'rejected' } : y)))}>Rejected</button></>}
-                  {s.history.length > 0 && <button className={btnGhost} onClick={() => setModal({ kind: 'sow_hist', id: s.id })}>History</button>}
-                  <button className={btnGhost} onClick={() => printSow(company, { number: s.sowNumber, title: s.title, clientName: cname(s.clientId), projectName: prj?.name, version: s.version, status: s.status, content: s.content, team: s.content.assignedEmployeeIds.map(empName), approvedBy: s.clientApprovedBy, approvedOn: s.clientApprovedOn })}>Print</button>
-                </div></td>
-              </tr>);
-          })}</tbody></table></div>
-      )}
-    </div>
     <div className={card}>
       <div className="flex flex-wrap gap-2 items-center mb-2"><p className="text-xs font-bold">Project change history</p>
         <select className={`${inputCls} max-w-[260px]`} value={histProject} onChange={(e) => setHistProject(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.projectCode} {p.name}</option>)}</select></div>
@@ -537,57 +505,6 @@ const SowTab = () => {
           <tbody>{changes.filter((c) => !histProject || c.projectId === histProject).slice(0, 100).map((c) => (
             <tr key={c.id} className="border-t border-slate-100 dark:border-slate-800"><td className={td}>{c.at}</td><td className={td}>{projects.find((p) => p.id === c.projectId)?.projectCode || '-'}</td><td className={td}>{c.field}</td><td className={`${td} max-w-[200px] break-words`}>{c.oldValue}</td><td className={`${td} max-w-[200px] break-words`}>{c.newValue}</td><td className={td}>{c.by}</td></tr>))}</tbody></table>
       )}
-    </div>
-  </div>
-);
-};
-
-const SowEditor: React.FC<{ s?: ScopeOfWork }> = ({ s }) => {
-  const { clients, projects, employees, currentUser, today, setSows, close } = useD();
-  const [meta, setMeta] = useState({ title: s?.title || '', clientId: s?.clientId || '', projectId: s?.projectId || '', agreementId: s?.agreementId || '', note: '' });
-  const [c, setC] = useState<SowContent>(s ? JSON.parse(JSON.stringify(s.content)) : emptySow());
-  const save = () => {
-    if (!meta.title.trim() || !meta.clientId) { toast('Title and client are required', 'error'); return; }
-    const c2 = { ...c, deliverables: c.deliverables.map((d) => d.trim()).filter(Boolean) };
-    if (s) {
-      const changed = JSON.stringify(s.content) !== JSON.stringify(c2);
-      setSows((p) => p.map((y) => (y.id === s.id ? { ...y, ...meta, content: c2, version: changed ? y.version + 1 : y.version, status: changed && y.status === 'approved' ? 'draft' : y.status,
-        history: changed ? [{ version: y.version, at: nowStamp(), by: currentUser.name, note: meta.note || 'Edited', content: y.content }, ...y.history] : y.history } : y)));
-    } else {
-      setSows((p) => [{ id: uid('sow'), sowNumber: `PAA-SOW-${String(Date.now()).slice(-5)}`, ...meta, version: 1, status: 'draft', content: c2, history: [] }, ...p]);
-    }
-    close();
-  };
-  const setMs = (k: number, patch: Partial<Milestone>) => setC((p) => ({ ...p, milestones: p.milestones.map((m, j) => (j === k ? { ...m, ...patch } : m)) }));
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Title" wide><input className={inputCls} value={meta.title} onChange={(e) => setMeta({ ...meta, title: e.target.value })} /></Field>
-        <Field label="Client"><select className={inputCls} value={meta.clientId} onChange={(e) => setMeta({ ...meta, clientId: e.target.value })}><option value="">Select...</option>{clients.map((x) => <option key={x.id} value={x.id}>{x.companyName}</option>)}</select></Field>
-        <Field label="Project"><select className={inputCls} value={meta.projectId} onChange={(e) => setMeta({ ...meta, projectId: e.target.value })}><option value="">None</option>{projects.filter((p) => !meta.clientId || p.clientId === meta.clientId).map((p) => <option key={p.id} value={p.id}>{p.projectCode} {p.name}</option>)}</select></Field>
-        {s && <Field label="Change note" wide><input className={inputCls} value={meta.note} onChange={(e) => setMeta({ ...meta, note: e.target.value })} /></Field>}
-      </div>
-      <Field label="Objectives" wide><textarea rows={2} className={inputCls} value={c.objectives} onChange={(e) => setC({ ...c, objectives: e.target.value })} /></Field>
-      <Field label="Deliverables (one per line)" wide><textarea rows={4} className={inputCls} value={c.deliverables.join('\n')} onChange={(e) => setC({ ...c, deliverables: e.target.value.split('\n') })} /></Field>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Field label="Timeline"><textarea rows={2} className={inputCls} value={c.timeline} onChange={(e) => setC({ ...c, timeline: e.target.value })} /></Field>
-        <Field label="Assumptions"><textarea rows={2} className={inputCls} value={c.assumptions} onChange={(e) => setC({ ...c, assumptions: e.target.value })} /></Field>
-        <Field label="Out of scope"><textarea rows={2} className={inputCls} value={c.exclusions} onChange={(e) => setC({ ...c, exclusions: e.target.value })} /></Field>
-      </div>
-      <p className="text-[11px] font-bold text-slate-500">Milestones</p>
-      {c.milestones.map((m, k) => (
-        <div key={m.id} className="grid grid-cols-[2fr_1fr_1fr_auto_auto] gap-2 items-center">
-          <input className={inputCls} value={m.title} placeholder="Milestone" onChange={(e) => setMs(k, { title: e.target.value })} />
-          <input type="date" className={inputCls} value={m.dueDate} onChange={(e) => setMs(k, { dueDate: e.target.value })} />
-          <input type="number" className={inputCls} value={m.amount} placeholder="Amount" onChange={(e) => setMs(k, { amount: Number(e.target.value) })} />
-          <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={m.done} onChange={(e) => setMs(k, { done: e.target.checked })} />Done</label>
-          <button className={btnBad} onClick={() => setC((p) => ({ ...p, milestones: p.milestones.filter((_, j) => j !== k) }))}>x</button>
-        </div>))}
-      <button className={btnGhost} onClick={() => setC((p) => ({ ...p, milestones: [...p.milestones, { id: uid('ms'), title: '', dueDate: today, amount: 0, done: false }] }))}>+ Milestone</button>
-      <p className="text-[11px] font-bold text-slate-500">Assigned team</p>
-      <div className="flex flex-wrap gap-2">{employees.filter((e) => e.status !== 'inactive').map((e) => (
-        <label key={e.id} className="text-xs flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700"><input type="checkbox" checked={c.assignedEmployeeIds.includes(e.id)} onChange={(ev) => setC((p) => ({ ...p, assignedEmployeeIds: ev.target.checked ? [...p.assignedEmployeeIds, e.id] : p.assignedEmployeeIds.filter((x) => x !== e.id) }))} />{e.name}</label>))}</div>
-      <div className="flex justify-end"><button className={btnPrimary} onClick={save}>Save SOW</button></div>
     </div>
   );
 };
@@ -633,15 +550,14 @@ const TemplateEditor: React.FC<{ t?: ProjectTemplate }> = ({ t }) => {
 };
 
 const UseTemplate: React.FC<{ t: ProjectTemplate }> = ({ t }) => {
-  const { clients, employees, currentUser, addProject, addTask, today, setSows, setMsg, close } = useD();
+  const { clients, employees, currentUser, addProject, addTask, today, setMsg, close } = useD();
   const [f, setF] = useState({ name: t.name, clientId: '', pmId: currentUser.id, assigneeId: currentUser.id, start: today, budget: 0 });
   const go = () => {
     if (!f.name.trim() || !f.clientId) { toast('Project name and client are required', 'error'); return; }
     const maxDays = Math.max(7, ...t.tasks.map((x) => x.days));
     const prj = addProject({ name: f.name, clientId: f.clientId, projectManagerId: f.pmId, assignedEmployeeIds: [f.assigneeId], startDate: f.start, endDate: addDaysIso(f.start, maxDays), budget: f.budget, status: 'planning', priority: 'medium', description: `From template: ${t.name}. ${t.description}` });
     for (const x of t.tasks) addTask({ projectId: prj.id, clientId: f.clientId, title: x.title, description: `Template task (${t.name})`, assignedEmployeeId: f.assigneeId, managerId: f.pmId, projectManagerId: f.pmId, priority: 'medium', status: 'todo', startDate: f.start, dueDate: addDaysIso(f.start, x.days), estimatedHours: x.hours, actualHours: 0 });
-    setSows((p) => [{ id: uid('sow'), sowNumber: `PAA-SOW-${String(Date.now()).slice(-5)}`, clientId: f.clientId, projectId: prj.id, title: f.name, version: 1, status: 'draft', content: { ...emptySow(), objectives: t.description, deliverables: t.deliverables, assignedEmployeeIds: [f.assigneeId] }, history: [] }, ...p]);
-    setMsg(`Project ${prj.projectCode} created with ${t.tasks.length} tasks and a draft SOW.`);
+    setMsg(`Project ${prj.projectCode} created with ${t.tasks.length} tasks.`);
     close();
   };
   return (
@@ -670,27 +586,35 @@ const SettingsTab = () => {
   );
 };
 
-export const DealsModule: React.FC<{ initialTab?: DealsTab }> = ({ initialTab = 'quotations' }) => {
-  const D = useDealsState(initialTab);
-  const { quotations, agreements, sows, tpls, tab, setTab, msg, setMsg, modal, close, getQx, getAx } = D;
+export const DealsModule: React.FC<{ initialTab?: DealsTab; onCreateQuotation?: () => void }> = ({ initialTab = 'quotations', onCreateQuotation }) => {
+  const D = useDealsState(initialTab, onCreateQuotation);
+  const { quotations, agreements, tpls, tab, setTab, msg, setMsg, modal, close, getQx, getAx } = D;
   const q = modal?.id ? quotations.find((y) => y.id === modal.id) : undefined;
   const a = modal?.id ? agreements.find((y) => y.id === modal.id) : undefined;
-  const s = modal?.id ? sows.find((y) => y.id === modal.id) : undefined;
   const t = modal?.id ? tpls.find((y) => y.id === modal.id) : undefined;
 
   return (
     <DCtx.Provider value={D}>
     <div className="space-y-4">
-      <div>
-        <h2 className="legacy-title text-lg font-bold text-slate-900 dark:text-white">Deals, Agreements & Delivery</h2>
-        <p className="legacy-title text-xs text-slate-500">Quotation revisions and approval, agreements, payment instalments, scope of work and project templates.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="legacy-title text-lg font-bold text-slate-900 dark:text-white">Deals, Agreements & Delivery</h2>
+          <p className="legacy-title text-xs text-slate-500">Quotation revisions and approval, agreements, payment instalments, and project templates.</p>
+        </div>
+        {tab === 'quotations' && (
+          <button
+            onClick={() => (onCreateQuotation ? onCreateQuotation() : D.setModal({ kind: 'q_create' }))}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B1738] hover:bg-[#142754] text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            + Create Quotation
+          </button>
+        )}
       </div>
       {msg && <div className="text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 rounded-lg px-3 py-2 flex justify-between"><span>{msg}</span><button className="cursor-pointer" onClick={() => setMsg('')}>x</button></div>}
-      <div className="legacy-title"><Tabs value={tab} onChange={setTab} tabs={[['quotations', 'Quotations'], ['agreements', 'Agreements'], ['installments', 'Instalments & Receipts'], ['sow', 'Scope of Work'], ['templates', 'Project Templates'], ['settings', 'Settings']]} /></div>
+      <div className="legacy-title"><Tabs value={tab} onChange={setTab} tabs={[['quotations', 'Quotations'], ['agreements', 'Agreements'], ['installments', 'Instalments & Receipts'], ['templates', 'Project Templates'], ['settings', 'Settings']]} /></div>
       {tab === 'quotations' && <QuotationsTab />}
       {tab === 'agreements' && <AgreementsTab />}
       {tab === 'installments' && <InstallmentsTab />}
-      {tab === 'sow' && <SowTab />}
       {tab === 'templates' && <TemplatesTab />}
       {tab === 'settings' && <SettingsTab />}
 
@@ -704,10 +628,6 @@ export const DealsModule: React.FC<{ initialTab?: DealsTab }> = ({ initialTab = 
       {modal?.kind === 'a_vers' && a && <Modal title={`${a.agreementNumber} - earlier versions`} onClose={close}>
         <div className="space-y-2">{getAx(a).versions.map((v) => <div key={v.version} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs"><b>Version {v.version}</b> - {v.at} by {v.by} - {v.note}<br />{fmtDate(v.startDate)} to {fmtDate(v.endDate)}, value {inr(v.value)}, {v.clauses.length} clause(s)<pre className="whitespace-pre-wrap mt-1 text-slate-500">{v.terms}</pre></div>)}</div></Modal>}
       {modal?.kind === 'pay' && <Modal title="Record client payment" onClose={close}><PaymentForm /></Modal>}
-      {modal?.kind === 'sow_new' && <Modal title="New scope of work" onClose={close}><SowEditor /></Modal>}
-      {modal?.kind === 'sow_edit' && s && <Modal title={`Edit ${s.sowNumber} (v${s.version})`} onClose={close}><SowEditor s={s} /></Modal>}
-      {modal?.kind === 'sow_hist' && s && <Modal title={`${s.sowNumber} - versions`} onClose={close}>
-        <div className="space-y-2">{s.history.map((h) => <div key={h.version} className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs"><b>v{h.version}</b> - {h.at} by {h.by} - {h.note}<br />Deliverables: {h.content.deliverables.join('; ') || '-'}<br />Milestones: {h.content.milestones.map((m) => m.title).join('; ') || '-'}</div>)}</div></Modal>}
       {modal?.kind === 'tpl_edit' && <Modal title={t ? 'Edit template' : 'New template'} onClose={close}><TemplateEditor t={t} /></Modal>}
       {modal?.kind === 'tpl_use' && t && <Modal title={`Create project from "${t.name}"`} onClose={close}><UseTemplate t={t} /></Modal>}
     </div>

@@ -1503,30 +1503,64 @@ const QuotationModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { addQuotation, clients, currentUser } = useApp();
   const [clientId, setClientId] = useState(clients[0]?.id || '');
   const [title, setTitle] = useState('Brand Outdoor Activation & Targeted Lead Campaign');
-  const [subtotal, setSubtotal] = useState(0);
+  const [validDays, setValidDays] = useState(30);
+  const [discount, setDiscount] = useState(0);
+  const [taxPercent, setTaxPercent] = useState(18);
+  const [terms, setTerms] = useState('Standard agency terms: 50% advance on sign-off, balance on milestone completion.');
+  const [notes, setNotes] = useState('Prepared by Priority Ads Agency commercial division.');
+  const [items, setItems] = useState<Array<{ id: string; description: string; quantity: number; unit: string; unitPrice: number }>>([
+    { id: 'item-1', description: 'Brand Activation & Creative Campaign Planning', quantity: 1, unit: 'Package', unitPrice: 45000 },
+    { id: 'item-2', description: 'Digital Marketing & Social Media Execution', quantity: 1, unit: 'Month', unitPrice: 35000 },
+  ]);
 
-  const tax = Math.round(subtotal * 0.18);
-  const total = subtotal + tax;
+  const addItem = () => {
+    setItems(prev => [...prev, { id: `item-${Date.now()}-${prev.length + 1}`, description: '', quantity: 1, unit: 'Item', unitPrice: 0 }]);
+  };
+
+  const updateItem = (index: number, patch: Partial<{ description: string; quantity: number; unit: string; unitPrice: number }>) => {
+    setItems(prev => prev.map((it, idx) => idx === index ? { ...it, ...patch } : it));
+  };
+
+  const removeItem = (index: number) => {
+    if (items.length <= 1) return;
+    setItems(prev => prev.filter((_, idx) => idx !== index));
+  };
+
+  const subtotal = items.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+  const taxable = Math.max(0, subtotal - (Number(discount) || 0));
+  const tax = Math.round((taxable * (Number(taxPercent) || 0)) / 100);
+  const total = taxable + tax;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientId) return;
+    if (items.some(i => !i.description.trim())) {
+      alert('Every line item must have a valid description.');
+      return;
+    }
+
+    const calculatedItems = items.map((it, i) => ({
+      id: String(i + 1),
+      description: it.description,
+      quantity: Number(it.quantity) || 1,
+      unit: it.unit || 'Item',
+      unitPrice: Number(it.unitPrice) || 0,
+      total: Math.round((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0))
+    }));
 
     addQuotation({
       clientId,
       date: new Date().toISOString().split('T')[0],
-      validUntil: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+      validUntil: new Date(Date.now() + validDays * 86400000).toISOString().split('T')[0],
       title,
-      items: [
-        { id: '1', description: title, quantity: 1, unit: 'Package', unitPrice: subtotal, total: subtotal }
-      ],
+      items: calculatedItems,
       subtotal,
-      discount: 0,
-      taxPercent: 18,
+      discount: Number(discount) || 0,
+      taxPercent: Number(taxPercent) || 0,
       taxAmount: tax,
       total,
-      terms: 'Standard agency terms: 50% advance on sign-off.',
-      notes: 'Prepared by Priority Ads Agency marketing cell.',
+      terms,
+      notes,
       createdBy: `${currentUser.name} (${currentUser.role})`,
       status: 'sent'
     });
@@ -1534,17 +1568,29 @@ const QuotationModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
 
   return (
-    <ModalWrapper title="+ Draft Business Quotation" onClose={onClose}>
+    <ModalWrapper title="+ Draft Enterprise Quotation" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div>
-          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Client *</label>
-          <select
-            value={clientId}
-            onChange={e => setClientId(e.target.value)}
-            className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-          >
-            {clients.map(c => <option key={c.id} value={c.id}>{c.companyName}</option>)}
-          </select>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Client *</label>
+            <select
+              value={clientId}
+              onChange={e => setClientId(e.target.value)}
+              className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+            >
+              {clients.map(c => <option key={c.id} value={c.id}>{c.companyName} ({c.clientCode})</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Validity (Days)</label>
+            <input
+              type="number"
+              min={1}
+              value={validDays}
+              onChange={e => setValidDays(Math.max(1, Number(e.target.value)))}
+              className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+            />
+          </div>
         </div>
 
         <div>
@@ -1558,14 +1604,88 @@ const QuotationModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           />
         </div>
 
+        <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 bg-slate-50/50 dark:bg-slate-900/50 space-y-2">
+          <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800 font-semibold text-slate-700 dark:text-slate-300">
+            <span>Services & Line Items</span>
+            <button type="button" onClick={addItem} className="text-blue-600 hover:text-blue-700 text-[11px] font-bold cursor-pointer">+ Add Line Item</button>
+          </div>
+          {items.map((item, idx) => (
+            <div key={item.id} className="grid grid-cols-12 gap-2 items-center">
+              <input
+                className="col-span-5 p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                placeholder="Description of service"
+                required
+                value={item.description}
+                onChange={e => updateItem(idx, { description: e.target.value })}
+              />
+              <input
+                type="number"
+                min={1}
+                className="col-span-2 p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono text-center"
+                placeholder="Qty"
+                value={item.quantity}
+                onChange={e => updateItem(idx, { quantity: Math.max(1, Number(e.target.value)) })}
+              />
+              <input
+                type="number"
+                min={0}
+                className="col-span-3 p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono text-right"
+                placeholder="Unit Price (₹)"
+                value={item.unitPrice}
+                onChange={e => updateItem(idx, { unitPrice: Math.max(0, Number(e.target.value)) })}
+              />
+              <div className="col-span-2 flex items-center justify-between">
+                <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">₹{(item.quantity * item.unitPrice).toLocaleString()}</span>
+                {items.length > 1 && (
+                  <button type="button" onClick={() => removeItem(idx)} className="text-rose-500 hover:text-rose-700 cursor-pointer ml-1">×</button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-100 dark:bg-slate-800/80 p-3 rounded-lg text-xs">
+          <div>
+            <span className="block text-slate-500 text-[10px]">Subtotal</span>
+            <span className="font-bold font-mono text-sm text-slate-900 dark:text-white">₹{subtotal.toLocaleString()}</span>
+          </div>
+          <div>
+            <label className="block text-slate-500 text-[10px] mb-0.5">Discount (₹)</label>
+            <input
+              type="number"
+              min={0}
+              value={discount}
+              onChange={e => setDiscount(Math.max(0, Number(e.target.value)))}
+              className="w-full p-1 rounded border border-slate-300 dark:border-slate-600 font-mono text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-500 text-[10px] mb-0.5">GST Rate (%)</label>
+            <select
+              value={taxPercent}
+              onChange={e => setTaxPercent(Number(e.target.value))}
+              className="w-full p-1 rounded border border-slate-300 dark:border-slate-600 font-mono text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+            >
+              <option value={0}>0% (Exempt)</option>
+              <option value={5}>5% GST</option>
+              <option value={12}>12% GST</option>
+              <option value={18}>18% GST (Standard)</option>
+              <option value={28}>28% GST</option>
+            </select>
+          </div>
+          <div>
+            <span className="block text-slate-500 text-[10px]">Final Amount</span>
+            <span className="font-bold font-mono text-sm text-emerald-600 dark:text-emerald-400">₹{total.toLocaleString()}</span>
+          </div>
+        </div>
+
         <div>
-          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Commercial Subtotal (₹) *</label>
-          <input
-            type="number"
-            required
-            value={subtotal}
-            onChange={e => setSubtotal(Number(e.target.value))}
-            className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Commercial Terms & Payment Conditions</label>
+          <textarea
+            rows={2}
+            value={terms}
+            onChange={e => setTerms(e.target.value)}
+            className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
           />
         </div>
 

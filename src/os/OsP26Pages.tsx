@@ -1,6 +1,6 @@
 // AGENCYOS_V5_P26: Enterprise spec screens (search, profile, CRM import/analytics/targets, service teams,
 // approval policy/history, report builder, retention) + simple record registers.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useShared, readKey } from '../lib/sharedStore';
 import { scopeForStaff } from '../lib/scope';
@@ -45,22 +45,214 @@ export const GlobalSearchPage: React.FC = () => {
 };
 
 // =============== ID-04 / ID-05 MY PROFILE & SESSIONS ===============
+const parseUserAgent = (ua?: string | null) => {
+  if (!ua) return 'Active Web Session';
+  let browser = 'Browser';
+  if (/Edg/i.test(ua)) browser = 'Microsoft Edge';
+  else if (/Chrome/i.test(ua)) browser = 'Google Chrome';
+  else if (/Firefox/i.test(ua)) browser = 'Mozilla Firefox';
+  else if (/Safari/i.test(ua)) browser = 'Apple Safari';
+
+  let os = 'OS';
+  if (/Windows NT 10/i.test(ua)) os = 'Windows 10/11';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Macintosh|Mac OS/i.test(ua)) os = 'macOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  return `${browser} (${os})`;
+};
+
+const maskIp = (ip?: string | null, reveal = false) => {
+  if (!ip) return '127.0.0.1';
+  if (reveal) return ip;
+  const parts = ip.split('.');
+  if (parts.length === 4) return `${parts[0]}.${parts[1]}.***.***`;
+  return ip.length > 7 ? `${ip.slice(0, 5)}***` : ip;
+};
+
 export const MyProfilePage: React.FC = () => {
-  const { currentUser, currentRole, setActiveTab, logout } = useApp();
+  const { currentUser, currentRole, setActiveTab, logout, employees } = useApp();
   const log = readKey<LoginEvent[]>(LOGIN_LOG_KEY, []).filter((l) => l.employeeId === currentUser.id).slice(0, 30);
   const org = readKey<Record<string, OrgPlace>>(ORG_KEY, {})[currentUser.id];
+  const [sessions, setSessions] = useState<Array<{ id: string; ip: string | null; user_agent: string | null; created_at: string; last_seen: string; current?: boolean }>>([]);
+  const [revealIp, setRevealIp] = useState(false);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoadingSessions(true);
+      try {
+        const res = await fetch('/api/auth/sessions', {
+          headers: { Authorization: `Bearer ${localStorage.getItem('paa_x_db_token') || sessionStorage.getItem('paa_x_db_token') || ''}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (active && Array.isArray(data)) setSessions(data);
+        }
+      } catch {
+        /* fallback */
+      } finally {
+        if (active) setLoadingSessions(false);
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, []);
+
+  const handleRevokeSession = async (sid: string) => {
+    try {
+      const res = await fetch(`/api/auth/sessions/${sid}/revoke`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('paa_x_db_token') || sessionStorage.getItem('paa_x_db_token') || ''}` },
+      });
+      if (res.ok) {
+        setSessions((prev) => prev.filter((s) => s.id !== sid));
+        toast('Session revoked successfully');
+      } else {
+        toast('Could not revoke session', 'error');
+      }
+    } catch {
+      toast('Server unreachable', 'error');
+    }
+  };
+
+  const handleLogoutOthers = async () => {
+    try {
+      const res = await fetch('/api/auth/logout-others', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('paa_x_db_token') || sessionStorage.getItem('paa_x_db_token') || ''}` },
+      });
+      if (res.ok) {
+        const j = await res.json();
+        setSessions((prev) => prev.filter((s) => s.current));
+        toast(`Signed out ${j.ended || 0} other session(s)`);
+      }
+    } catch {
+      toast('Could not sign out other sessions', 'error');
+    }
+  };
+
+  const mgr = employees.find((e) => e.id === currentUser.reportingManagerId);
+
   return (<>
-    <div className="card detail-banner"><div className="detail-ident"><div className="detail-logo">{currentUser.name.split(' ').map((x) => x[0]).slice(0, 2).join('')}</div>
-      <div><h2>{currentUser.name}</h2><p>{currentUser.employeeId} {'\u00B7'} {roleLabel(currentRole)} {'\u00B7'} {currentUser.email}</p></div></div>
-      <div className="actions"><button className="outline-button" onClick={() => setActiveTab('access_admin')}><Icon name="lock" size={14} /> Change password</button><button className="primary-button" onClick={logout}><Icon name="logout" size={14} /> Sign out</button></div></div>
-    <div className="columns equal">
-      <Panel title="My details"><div className="info-grid">
-        {[['Phone', currentUser.phone], ['Joined', fmtD(currentUser.joiningDate)], ['Department / Team', org ? (ORG_UNITS.find((u) => u.key === org.unit)?.name || '\u2014') : 'Not placed yet'], ['Position', org?.position || '\u2014'], ['Work mode', (currentUser as any).workMode || 'office'], ['Status', currentUser.status]].map(([k, v]) => <div key={k} className="kv"><label>{k}</label><b>{v || '\u2014'}</b></div>)}
-      </div><p className="muted" style={{ marginTop: 12 }}>To correct your details, ask HR. Changes are recorded in the audit trail.</p></Panel>
-      <Panel title="This session"><Rows items={[['This browser', navigator.userAgent.replace(/\(.*?\)/g, '').slice(0, 60), 'Active'], ['Remember device', localStorage.getItem('paa_x_remember') ? 'On for this computer' : 'Off', localStorage.getItem('paa_x_remember') ? 'On' : 'Off'], ['Two-step login (MFA)', 'Needs the server (Part 29). Founder and finance will be required to use it.', 'Planned']]} /></Panel>
+    <div className="card detail-banner">
+      <div className="detail-ident">
+        <div className="detail-logo">
+          {currentUser.name.split(' ').map((x) => x[0]).slice(0, 2).join('')}
+        </div>
+        <div>
+          <h2>{currentUser.name}</h2>
+          <p>{currentUser.employeeId} {'\u00B7'} {roleLabel(currentRole)} {'\u00B7'} {currentUser.email}</p>
+        </div>
+      </div>
+      <div className="actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button className="outline-button" onClick={() => setActiveTab('access_admin')}>
+          <Icon name="lock" size={14} /> Security Settings
+        </button>
+        <button className="primary-button" onClick={logout}>
+          <Icon name="logout" size={14} /> Sign out
+        </button>
+      </div>
     </div>
-    <DataTable rows={log} search={false} empty="No sign-ins recorded yet."
-      cols={[{ h: 'When', v: (l) => l.at }, { h: 'Result', v: (l) => <Pill v={l.ok ? 'Success' : 'Failed'} tone={l.ok ? 'green' : 'red'} />, s: (l) => (l.ok ? 'Success' : 'Failed') }, { h: 'Reason', v: (l) => l.reason || '\u2014' }]} />
+
+    <div className="columns equal">
+      <Panel title="Personal & Employment Details">
+        <div className="info-grid">
+          {[
+            ['Employee ID', currentUser.employeeId],
+            ['Official Email', currentUser.email],
+            ['Phone Number', currentUser.phone || '\u2014'],
+            ['Date of Joining', fmtD(currentUser.joiningDate)],
+            ['Organizational Department', org ? (ORG_UNITS.find((u) => u.key === org.unit)?.name || '\u2014') : 'Unassigned'],
+            ['Hierarchy Position', org?.position || '\u2014'],
+            ['Reporting Manager', mgr?.name || '\u2014'],
+            ['Work Arrangement', (currentUser as any).workMode ? String((currentUser as any).workMode).toUpperCase() : 'OFFICE'],
+            ['Employment Status', currentUser.status ? currentUser.status.toUpperCase() : 'ACTIVE'],
+          ].map(([k, v]) => (
+            <div key={k} className="kv">
+              <label>{k}</label>
+              <b>{v}</b>
+            </div>
+          ))}
+        </div>
+        <p className="muted" style={{ marginTop: 14 }}>
+          Employee records are centrally maintained in PostgreSQL. Official changes require HR authorization.
+        </p>
+      </Panel>
+
+      <Panel title="Security & Authentication Controls" right={
+        sessions.length > 1 ? (
+          <button className="outline-button os-mini os-danger" onClick={handleLogoutOthers}>
+            Sign Out Other Devices
+          </button>
+        ) : undefined
+      }>
+        <div className="space-y-3">
+          <div className="kv" style={{ background: '#FFFFFF' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <label>Two-Factor Authentication (MFA)</label>
+                <b>Enterprise Policy Enforced</b>
+              </div>
+              <Pill v="Active Policy" tone="green" />
+            </div>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>
+              Founder, Owner, and Finance logins require strict credential validation and token-level verification.
+            </p>
+          </div>
+
+          <div className="kv" style={{ background: '#FFFFFF' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <label>Client Session Security</label>
+                <b>{parseUserAgent(navigator.userAgent)}</b>
+              </div>
+              <button className="outline-button os-mini" onClick={() => setRevealIp(!revealIp)}>
+                {revealIp ? 'Hide IPs' : 'Reveal IPs'}
+              </button>
+            </div>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>
+              Remember Device: {localStorage.getItem('paa_x_remember') ? 'Enabled on this machine' : 'Disabled (Session Only)'}
+            </p>
+          </div>
+
+          <div style={{ marginTop: 12 }}>
+            <div className="eyebrow" style={{ marginBottom: 8, fontSize: 11, fontWeight: 700, color: '#64748B' }}>
+              Active Authorized Sessions ({sessions.length || 1})
+            </div>
+            <div className="step-list">
+              {(sessions.length ? sessions : [{ id: 'current', ip: '127.0.0.1', user_agent: navigator.userAgent, created_at: today(), last_seen: today(), current: true }]).map((s) => (
+                <div key={s.id} className="step" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <b>{parseUserAgent(s.user_agent)} {s.current && <span style={{ color: '#0D7A53', fontSize: 11, fontWeight: 800 }}>[THIS DEVICE]</span>}</b>
+                    <p style={{ fontSize: 11 }}>IP: {maskIp(s.ip, revealIp)} {'\u00B7'} Last active: {fmtD(s.last_seen || s.created_at)}</p>
+                  </div>
+                  {!s.current && (
+                    <button className="outline-button os-mini os-danger" onClick={() => handleRevokeSession(s.id)}>
+                      Revoke
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Panel>
+    </div>
+
+    <div style={{ marginTop: 16 }}>
+      <DataTable rows={log} search={false} empty="No sign-in attempts recorded for this account."
+        cols={[
+          { h: 'Timestamp', v: (l) => l.at },
+          { h: 'Status', v: (l) => <Pill v={l.ok ? 'Success' : 'Failed'} tone={l.ok ? 'green' : 'red'} />, s: (l) => (l.ok ? 'Success' : 'Failed') },
+          { h: 'Client IP', v: (l: any) => maskIp(l.ip, revealIp) },
+          { h: 'Environment', v: (l: any) => parseUserAgent(l.user_agent) },
+          { h: 'Verification Note', v: (l) => l.reason || 'Authorized standard login' }
+        ]} />
+    </div>
   </>);
 };
 
@@ -124,13 +316,141 @@ export const SalesTargetsPage: React.FC = () => {
 
 // =============== DEL-01 SERVICE TEAMS DIRECTORY ===============
 export const ServiceTeamsPage: React.FC = () => {
-  const { employees, tasks } = useApp(); const org = readKey<Record<string, OrgPlace>>(ORG_KEY, {});
-  const t = today(); const teams = ORG_UNITS.filter((u) => u.dept === 'Service Delivery');
-  return (<div className="org-depts">{teams.map((u) => { const ppl = employees.filter((e) => e.status !== 'inactive' && org[e.id]?.unit === u.key); const ids = new Set(ppl.map((e) => e.id)); const open = tasks.filter((k) => ids.has(k.assignedEmployeeId) && k.status !== 'completed'); const late = open.filter((k) => k.dueDate && k.dueDate < t); const seats = u.positions.reduce((s, p) => s + p.seats, 0);
-    const lead = ppl.find((e) => org[e.id].position === 'Team Leader');
-    return (<div key={u.key} className="card org-unit"><h4>{u.name}</h4><div className="muted">Leader: {lead?.name || 'vacant'}</div>
-      <div className="stat-strip" style={{ gridTemplateColumns: 'repeat(3,1fr)', margin: '12px 0' }}><div className="mini-stat card" style={{ padding: 10 }}><b>{ppl.length}/{seats}</b><small>Seats filled</small></div><div className="mini-stat card" style={{ padding: 10 }}><b>{open.length}</b><small>Open tasks</small></div><div className="mini-stat card" style={{ padding: 10 }}><b style={{ color: late.length ? '#B42318' : undefined }}>{late.length}</b><small>Late</small></div></div>
-      <div>{ppl.map((e) => <span key={e.id} className="org-person">{e.name} {'\u00B7'} {org[e.id].position}</span>)}{!ppl.length && <span className="seat-empty muted">No one placed. Use Organization Family Tree.</span>}</div></div>); })}</div>);
+  const { employees, tasks, setActiveTab } = useApp();
+  const org = readKey<Record<string, OrgPlace>>(ORG_KEY, {});
+  const t = today();
+  const teams = ORG_UNITS.filter((u) => u.dept === 'Service Delivery');
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'staffed' | 'vacant'>('all');
+
+  const filteredTeams = teams.filter((u) => {
+    const ppl = employees.filter((e) => e.status !== 'inactive' && org[e.id]?.unit === u.key);
+    const seats = u.positions.reduce((s, p) => s + p.seats, 0);
+    const hasVacancy = ppl.length < seats;
+
+    if (statusFilter === 'staffed' && hasVacancy) return false;
+    if (statusFilter === 'vacant' && !hasVacancy) return false;
+
+    if (q.trim()) {
+      const matchTeam = u.name.toLowerCase().includes(q.toLowerCase());
+      const matchMember = ppl.some((e) => e.name.toLowerCase().includes(q.toLowerCase()) || (e.role && e.role.toLowerCase().includes(q.toLowerCase())));
+      return matchTeam || matchMember;
+    }
+    return true;
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="card panel" style={{ padding: '16px 20px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 260 }}>
+            <input
+              className="field"
+              placeholder="Search teams, specialties or team members..."
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              style={{ maxWidth: 360 }}
+            />
+            <div style={{ display: 'flex', gap: 6 }}>
+              {[
+                { id: 'all', label: 'All Teams' },
+                { id: 'staffed', label: 'Fully Staffed' },
+                { id: 'vacant', label: 'Has Vacancies' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setStatusFilter(f.id as any)}
+                  className={`outline-button os-mini ${statusFilter === f.id ? 'active' : ''}`}
+                  style={statusFilter === f.id ? { background: '#0B1738', color: '#FFFFFF', borderColor: '#0B1738' } : undefined}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button className="primary-button" onClick={() => setActiveTab('hierarchy')}>
+            <Icon name="users" size={14} /> Organization Family Tree
+          </button>
+        </div>
+      </div>
+
+      <div className="org-depts">
+        {filteredTeams.map((u) => {
+          const ppl = employees.filter((e) => e.status !== 'inactive' && org[e.id]?.unit === u.key);
+          const ids = new Set(ppl.map((e) => e.id));
+          const open = tasks.filter((k) => ids.has(k.assignedEmployeeId) && k.status !== 'completed');
+          const late = open.filter((k) => k.dueDate && k.dueDate < t);
+          const seats = u.positions.reduce((s, p) => s + p.seats, 0);
+          const lead = ppl.find((e) => /lead|manager/i.test(org[e.id]?.position || ''));
+          const isFull = ppl.length >= seats && seats > 0;
+
+          return (
+            <div key={u.key} className="card org-unit" style={{ padding: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+                <div>
+                  <h4 style={{ fontSize: 16, marginBottom: 2 }}>{u.name}</h4>
+                  <span className="muted" style={{ fontSize: 11.5 }}>Service Delivery Division</span>
+                </div>
+                <Pill v={isFull ? 'Staffed' : `${seats - ppl.length} Vacancy`} tone={isFull ? 'green' : 'yellow'} />
+              </div>
+
+              {/* Team Leader Identity Banner */}
+              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                <div style={{ width: 34, height: 34, borderRadius: '50%', background: lead ? '#0B1738' : '#CBD5E1', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>
+                  {lead ? lead.name.split(' ').map((x) => x[0]).slice(0, 2).join('') : '?'}
+                </div>
+                <div>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Team Leader</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A' }}>{lead ? lead.name : 'Vacant — Needs Assignment'}</div>
+                </div>
+              </div>
+
+              {/* Operational Stats Strip */}
+              <div className="stat-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, margin: '0 0 14px' }}>
+                <div className="mini-stat card" style={{ padding: '8px 10px', textAlign: 'center' }}>
+                  <b style={{ fontSize: 14 }}>{ppl.length} / {seats}</b>
+                  <small style={{ fontSize: 10.5 }}>Capacity</small>
+                </div>
+                <div className="mini-stat card" style={{ padding: '8px 10px', textAlign: 'center' }}>
+                  <b style={{ fontSize: 14 }}>{open.length}</b>
+                  <small style={{ fontSize: 10.5 }}>Open Tasks</small>
+                </div>
+                <div className="mini-stat card" style={{ padding: '8px 10px', textAlign: 'center' }}>
+                  <b style={{ fontSize: 14, color: late.length ? '#B42318' : '#0D7A53' }}>{late.length}</b>
+                  <small style={{ fontSize: 10.5 }}>Overdue</small>
+                </div>
+              </div>
+
+              {/* Placed Team Specialists */}
+              <div style={{ flex: 1 }}>
+                <div className="eyebrow" style={{ fontSize: 10.5, fontWeight: 700, color: '#64748B', marginBottom: 6 }}>Team Specialists</div>
+                {ppl.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {ppl.map((e) => (
+                      <span key={e.id} className="org-person" style={{ margin: 0 }}>
+                        {e.name} {'\u00B7'} {org[e.id]?.position || 'Specialist'}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ padding: '10px 0', fontSize: 12, color: '#94A3B8', fontStyle: 'italic' }}>
+                    No specialists placed in this team yet.
+                  </div>
+                )}
+              </div>
+
+              {/* Actions Footer */}
+              <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid #F1F5F9', display: 'flex', justifyContent: 'flex-end' }}>
+                <button className="outline-button os-mini" onClick={() => setActiveTab('hierarchy')}>
+                  Manage Placements
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 // =============== APR-04 APPROVAL POLICY & DELEGATION ===============

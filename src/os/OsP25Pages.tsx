@@ -20,7 +20,7 @@ const empName = (employees: any[], id: string) => employees.find((e) => e.id ===
 // ORGANIZATION FAMILY TREE (real people placed in departments / teams)
 // ===================================================================
 export const OrgStructurePage: React.FC = () => {
-  const { employees, currentRole, currentUser, updateEmployee, logAudit } = useApp();
+  const { employees, departments, designations, currentRole, currentUser, updateEmployee, logAudit } = useApp();
   const [org, setOrg] = useOrg();
   const [edit, setEdit] = useState<{ emp: string; unit: string; position: string; reportsTo: string; setRole: boolean } | null>(null);
   const canEdit = FULL_ACCESS.includes(currentRole) || currentRole === 'hr' || currentRole === 'hr_executive';
@@ -32,18 +32,49 @@ export const OrgStructurePage: React.FC = () => {
     setOrg((p) => ({ ...p, [edit.emp]: { unit: edit.unit, position: edit.position, reportsTo: edit.reportsTo } }));
     const pos = unitByKey(edit.unit)?.positions.find((x) => x.name === edit.position);
     const e = employees.find((x) => x.id === edit.emp);
-    logAudit('ORG_PLACEMENT', e?.name || edit.emp, `${unitByKey(edit.unit)?.name} / ${edit.position}`);
-    if (edit.setRole && pos && e && e.role !== pos.role && currentRole === 'super_admin') { updateEmployee(e.id, { role: pos.role as any }); toast(`${e.name} placed and login role set to ${roleLabel(pos.role)}`); }
-    else toast(`${e?.name} placed in ${edit.position}`);
+    const u = unitByKey(edit.unit);
+    
+    // Cross-Module Synchronization: Update employee record directly in PostgreSQL
+    const updates: Partial<typeof employees[0]> = {};
+    if (u) {
+      const targetDept = departments.find((d) => 
+        (u.dept && d.name.toLowerCase().includes(u.dept.toLowerCase())) ||
+        d.name.toLowerCase().includes(u.name.toLowerCase()) ||
+        u.name.toLowerCase().includes(d.name.toLowerCase())
+      ) || departments[0];
+      if (targetDept) updates.departmentId = targetDept.id;
+    }
+    const targetDesig = designations.find((d) => d.title.toLowerCase() === edit.position.toLowerCase());
+    if (targetDesig) updates.designationId = targetDesig.id;
+    if (edit.reportsTo) updates.reportingManagerId = edit.reportsTo;
+    if (edit.setRole && pos && e && e.role !== pos.role && currentRole === 'super_admin') {
+      updates.role = pos.role as any;
+    }
+    if (e && Object.keys(updates).length > 0) {
+      updateEmployee(e.id, updates);
+    }
+
+    logAudit('ORG_PLACEMENT', e?.name || edit.emp, `${u?.name} / ${edit.position}`);
+    if (edit.setRole && pos && e && e.role !== pos.role && currentRole === 'super_admin') {
+      toast(`${e.name} placed and login role set to ${roleLabel(pos.role)}`);
+    } else {
+      toast(`${e?.name} assigned to ${edit.position}`);
+    }
     setEdit(null);
   };
-  const remove = (id: string) => { setOrg((p) => { const n = { ...p }; delete n[id]; return n; }); logAudit('ORG_REMOVED', empName(employees, id)); };
+  const remove = (id: string) => {
+    setOrg((p) => { const n = { ...p }; delete n[id]; return n; });
+    const emp = employees.find((e) => e.id === id);
+    if (emp) updateEmployee(emp.id, { reportingManagerId: undefined });
+    logAudit('ORG_REMOVED', empName(employees, id));
+    toast(`Removed assignment for ${empName(employees, id)}`);
+  };
 
   const Unit: React.FC<{ u: typeof ORG_UNITS[number] }> = ({ u }) => (
     <div className="card org-unit"><h4>{u.name}</h4><div className="muted" style={{ marginBottom: 8 }}>{u.dept === 'Service Delivery' ? 'Service delivery team' : `Reports to ${u.key === 'external' ? 'Founder / project owner' : 'General Manager'}`}</div>
       {u.positions.map((p) => { const ppl = placed(u.key, p.name); return (
-        <div key={p.name} className="org-pos"><div><b style={{ fontSize: 11 }}>{p.name}</b><div>{ppl.length ? ppl.map((e) => <span key={e.id} className="org-person hover-link" title="Edit placement" onClick={() => canEdit && open(e.id)}>{e.name}</span>) : <span className="seat-empty">No one yet</span>}</div></div>
-          <div style={{ textAlign: 'right' }}><span className="muted">{p.seats ? `${ppl.length} / ${p.seats}` : ppl.length}</span>{canEdit && <div><button className="outline-button os-mini" style={{ marginTop: 4 }} onClick={() => open('', u.key, p.name)}>+ Add</button></div>}</div></div>); })}
+        <div key={p.name} className="org-pos"><div><b style={{ fontSize: 11 }}>{p.name}</b><div>{ppl.length ? ppl.map((e) => <span key={e.id} className="org-person hover-link" title="Change assignment" onClick={() => canEdit && open(e.id, u.key, p.name)}>{e.name}</span>) : <span className="seat-empty">Vacant seat</span>}</div></div>
+          <div style={{ textAlign: 'right' }}><span className="muted">{p.seats ? `${ppl.length} / ${p.seats}` : ppl.length}</span>{canEdit && <div><button className="outline-button os-mini" style={{ marginTop: 4 }} onClick={() => open('', u.key, p.name)}>{ppl.length >= p.seats && p.seats > 0 ? 'Reassign' : 'Assign Person'}</button></div>}</div></div>); })}
     </div>
   );
   const lead = ORG_UNITS[0]; const core = ORG_UNITS.filter((u) => !['leadership', 'external'].includes(u.key) && u.dept !== 'Service Delivery');
@@ -53,11 +84,11 @@ export const OrgStructurePage: React.FC = () => {
   const unplaced = active.filter((e) => !org[e.id]);
   const unit = edit ? unitByKey(edit.unit) : undefined;
   return (<>
-    {unplaced.length > 0 && <Notice icon="users" title={`${unplaced.length} people are not placed in the structure yet`} neutral={false}>Click "+ Add" next to a position (or "Assign person") to put them in their department and team. Team Leaders then automatically see only their own team.</Notice>}
+    {unplaced.length > 0 && <Notice icon="users" title={`${unplaced.length} employees currently unplaced in hierarchy`} neutral={false}>Click "Assign Person" next to a position to assign team members to their department and reporting line. Team leaders then automatically see their assigned team.</Notice>}
     <div className="card panel" style={{ padding: 25 }}>
-      <div className="org-root"><b>Founder / Owner / Super Admin</b><small>Top authority {'\u00B7'} Full access</small><div style={{ marginTop: 6 }}>{founders.map((e) => <span key={e.id} className="org-person" style={{ background: '#ffffff22', color: '#fff' }}>{e.name}</span>)}</div></div>
+      <div className="org-root"><b>Founder / Owner / Super Admin</b><small>Top authority {'\u00B7'} Full system access</small><div style={{ marginTop: 6 }}>{founders.map((e) => <span key={e.id} className="org-person" style={{ background: '#ffffff22', color: '#fff' }}>{e.name}</span>)}</div></div>
       <div className="org-line" />
-      <div className="org-manager">General Manager<br /><small style={{ fontSize: 10, color: '#97793B' }}>Full operations {'\u00B7'} No private finance / owner documents</small><div>{gms.length ? gms.map((e) => <span key={e.id} className="org-person hover-link" onClick={() => canEdit && open(e.id)}>{e.name}</span>) : canEdit && <button className="outline-button os-mini" onClick={() => open('', 'leadership', 'General Manager')}>+ Add General Manager</button>}</div></div>
+      <div className="org-manager">General Manager<br /><small style={{ fontSize: 10, color: '#97793B' }}>Full operations {'\u00B7'} Operational oversight</small><div>{gms.length ? gms.map((e) => <span key={e.id} className="org-person hover-link" onClick={() => canEdit && open(e.id)}>{e.name}</span>) : canEdit && <button className="outline-button os-mini" onClick={() => open('', 'leadership', 'General Manager')}>Assign General Manager</button>}</div></div>
       <div className="org-line" />
       <div className="org-depts">{core.map((u) => <Unit key={u.key} u={u} />)}</div>
       <div className="eyebrow" style={{ margin: '22px 0 10px' }}>Service Delivery Teams</div>
@@ -66,9 +97,9 @@ export const OrgStructurePage: React.FC = () => {
       <div className="org-depts"><Unit u={ext} /></div>
     </div>
     <div style={{ marginTop: 16 }}>
-      <DataTable rows={active} filters={['Placed', 'Unplaced']} top={canEdit ? <button className="primary-button" onClick={() => open()}><Icon name="plus" size={14} /> Assign person</button> : undefined}
+      <DataTable rows={active} filters={['Placed', 'Unplaced']} top={canEdit ? <button className="primary-button" onClick={() => open()}><Icon name="plus" size={14} /> Assign Person</button> : undefined}
         cols={[{ h: 'Employee', v: (e) => e.name }, { h: 'Login role', v: (e) => roleLabel(e.role) }, { h: 'Department / Team', v: (e) => unitByKey(org[e.id]?.unit || '')?.name || '\u2014' }, { h: 'Position', v: (e) => org[e.id]?.position || '\u2014' }, { h: 'Reports to', v: (e) => (org[e.id]?.reportsTo ? empName(employees, org[e.id].reportsTo) : '\u2014') }, { h: 'Status', v: (e) => <Pill v={org[e.id] ? 'Placed' : 'Unplaced'} tone={org[e.id] ? 'green' : 'yellow'} />, s: (e) => (org[e.id] ? 'Placed' : 'Unplaced') }]}
-        actions={canEdit ? (e) => <div className="os-row-actions"><button className="outline-button os-mini" onClick={() => open(e.id)}>Edit</button>{org[e.id] && <button className="outline-button os-mini os-danger" onClick={() => remove(e.id)}>Remove</button>}</div> : undefined} />
+        actions={canEdit ? (e) => <div className="os-row-actions"><button className="outline-button os-mini" onClick={() => open(e.id)}>{org[e.id] ? 'Change Assignment' : 'Assign Person'}</button>{org[e.id] && <button className="outline-button os-mini os-danger" onClick={() => remove(e.id)}>Remove</button>}</div> : undefined} />
     </div>
     <Notice icon="shield" title="Rank is not system access." style={{ marginTop: 16 }}>Placing someone shows them in the tree and builds the team for Team Leaders. The login role (what screens they see) is set from Users & Accounts, or here by the Founder with "Also set login role".</Notice>
     {edit && <OsModal title="Place person in organization" onClose={() => setEdit(null)} footer={<><button className="outline-button" onClick={() => setEdit(null)}>Cancel</button><button className="primary-button" onClick={save}>Save</button></>}>

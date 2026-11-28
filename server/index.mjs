@@ -1762,6 +1762,199 @@ app.post('/api/webhooks/whatsapp', express.raw({ type: 'application/json' }), as
   res.json({ ok: true, received: true });
 });
 
+// ---------------------------------------------------------------- Enterprise Database Backup & Disaster Recovery
+app.get('/api/backup/status', auth, async (req, res) => {
+  try {
+    const diag = getDbDiagnostics();
+    const tablesRes = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
+    const tableNames = tablesRes.rows.map((r) => r.tablename);
+    let totalRows = 0;
+    const tableCounts = {};
+    for (const t of tableNames) {
+      const cntRes = await pool.query(`SELECT count(*)::int as cnt FROM public."${t}"`);
+      const c = cntRes.rows[0]?.cnt || 0;
+      tableCounts[t] = c;
+      totalRows += c;
+    }
+    const lastBackupSetting = await getSetting('paa_x_os_last_server_backup', null);
+    res.json({
+      ok: true,
+      engine: 'PostgreSQL 17 (Centralized Authoritative)',
+      database: diag.database,
+      host: diag.host,
+      tableCount: tableNames.length,
+      totalRows,
+      tables: tableCounts,
+      lastBackup: lastBackupSetting,
+      canExport: req.u.role === 'super_admin',
+      canRestore: req.u.role === 'super_admin',
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to retrieve backup status: ' + err.message });
+  }
+});
+
+app.get('/api/backup/export', auth, async (req, res) => {
+  if (req.u.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only Founder / Super Admin can perform enterprise database exports.' });
+  }
+  try {
+    const tablesRes = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('rate_limit_events')");
+    const tableNames = tablesRes.rows.map((r) => r.tablename);
+    const tablesData = {};
+    let totalRecords = 0;
+
+    for (const t of tableNames) {
+      const rows = (await pool.query(`SELECT * FROM public."${t}"`)).rows;
+      tablesData[t] = rows;
+      totalRecords += rows.length;
+    }
+
+    const payload = {
+      system: 'Priority Ads Agency OS',
+      version: '2.0.0',
+      type: 'enterprise-authoritative-database-backup',
+      engine: 'PostgreSQL',
+      takenAt: new Date().toISOString(),
+      createdBy: req.u.id,
+      createdByName: req.u.name || req.u.email,
+      totalTables: tableNames.length,
+      totalRecords,
+      recordsExported: totalRecords,
+      tables: tablesData,
+    };
+
+    const checksum = crypto.createHash('sha256').update(JSON.stringify(tablesData)).digest('hex');
+    payload.checksum = checksum;
+    payload.sha256 = checksum;
+
+    // Record server setting for last backup
+    await pool.query(
+      "INSERT INTO app_settings (key, value, updated_by) VALUES ('paa_x_os_last_server_backup', $1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by",
+      [JSON.stringify({ at: payload.takenAt, records: totalRecords, tables: tableNames.length, by: req.u.id }), req.u.id]
+    );
+
+    // Append to audit log
+    await pool.query(
+      "INSERT INTO audit_logs (id, data, updated_by) VALUES ($1, $2, $3)",
+      [
+        `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        JSON.stringify({
+          id: `audit-${Date.now()}`,
+          userId: req.u.id,
+          userName: req.u.name || req.u.email,
+          action: 'ENTERPRISE_BACKUP_GENERATED',
+          relatedRecord: `${tableNames.length} tables / ${totalRecords} records`,
+          date: new Date().toISOString().split('T')[0],
+          time: new Date().toLocaleTimeString('en-IN'),
+        }),
+        req.u.id,
+      ]
+    );
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="AgencyOS_Enterprise_Backup_${new Date().toISOString().split('T')[0]}.json"`);
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to generate enterprise backup: ' + err.message });
+  }
+});
+
+app.post('/api/backup/restore', auth, async (req, res) => {
+  if (req.u.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only Founder / Super Admin can perform enterprise database restores.' });
+  }
+  const backup = req.body;
+  if (!backup || backup.system !== 'Priority Ads Agency OS' || !backup.tables || typeof backup.tables !== 'object') {
+    return res.status(400).json({ error: 'Invalid backup structure. Must be an official AgencyOS enterprise backup file.' });
+  }
+
+  // Checksum integrity check if present
+  if (backup.checksum) {
+    const computed = crypto.createHash('sha256').update(JSON.stringify(backup.tables)).digest('hex');
+    if (computed !== backup.checksum) {
+      return res.status(400).json({ error: 'Backup integrity verification failed: Checksum mismatch.' });
+    }
+  }
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    let restoredTables = 0;
+    let restoredRows = 0;
+
+    for (const [table, rows] of Object.entries(backup.tables)) {
+      if (!Array.isArray(rows)) continue;
+      // Safety check: ensure table exists in public schema
+      const checkTable = await c.query("SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename=$1", [table]);
+      if (checkTable.rows.length === 0) continue;
+
+      // Never truncate audit_logs or sessions directly during restore
+      if (table === 'audit_logs') {
+        for (const row of rows) {
+          if (row.id && row.data) {
+            await c.query('INSERT INTO public.audit_logs (id, data, updated_by) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING', [row.id, row.data, req.u.id]);
+            restoredRows++;
+          }
+        }
+        restoredTables++;
+        continue;
+      }
+
+      if (table === 'sessions' || table === 'login_events' || table === 'rate_limit_events') {
+        continue; // Keep active security session context
+      }
+
+      // Truncate non-audit table and repopulate cleanly
+      await c.query(`DELETE FROM public."${table}"`);
+      if (rows.length > 0) {
+        const sample = rows[0];
+        const cols = Object.keys(sample);
+        const colList = cols.map((col) => `"${col}"`).join(', ');
+        for (const row of rows) {
+          const vals = cols.map((col) => row[col]);
+          const ph = cols.map((_, i) => `$${i + 1}`).join(', ');
+          await c.query(`INSERT INTO public."${table}" (${colList}) VALUES (${ph})`, vals);
+          restoredRows++;
+        }
+      }
+      restoredTables++;
+    }
+
+    await c.query('COMMIT');
+
+    // Record audit event
+    await pool.query(
+      "INSERT INTO audit_logs (id, data, updated_by) VALUES ($1, $2, $3)",
+      [
+        `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        JSON.stringify({
+          id: `audit-${Date.now()}`,
+          userId: req.u.id,
+          userName: req.u.name || req.u.email,
+          action: 'ENTERPRISE_BACKUP_RESTORED',
+          relatedRecord: `${restoredTables} tables / ${restoredRows} records from ${backup.takenAt}`,
+          date: new Date().toISOString().split('T')[0],
+          time: new Date().toLocaleTimeString('en-IN'),
+        }),
+        req.u.id,
+      ]
+    );
+
+    res.json({
+      ok: true,
+      message: `Successfully restored ${restoredTables} database tables (${restoredRows} records).`,
+      restoredTables,
+      restoredRows,
+    });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    res.status(500).json({ error: 'Restore failed and was safely rolled back: ' + err.message });
+  } finally {
+    c.release();
+  }
+});
+
 const isTestEnv =
   process.env.NODE_ENV === 'test' ||
   process.env.npm_lifecycle_event === 'test' ||
@@ -1775,7 +1968,7 @@ if (!E.VERCEL && !isTestEnv) {
     console.log('  Website    : http://localhost:3000');
     console.log('  Status page: http://localhost:' + PORT + '   (open it in Chrome)');
 
-    await READY;
+    await readyPromise;
     const s = await status();
     console.log('  PostgreSQL : ' + (s.db.connected ? 'CONNECTED' : 'NOT CONNECTED') + ' (' + s.db.user + '@' + s.db.host + ':' + s.db.port + '/' + s.db.database + (s.db.version ? ', version ' + s.db.version : '') + ')');
     if (s.tables) {

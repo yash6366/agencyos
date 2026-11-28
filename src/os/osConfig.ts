@@ -63,7 +63,6 @@ const GROUPS: G[] = [
     ['campaigns', 'Campaign Tracking', 'Agency service delivery and campaign status.', M.PRJ],
     ['deliverables', 'Deliverables & QA', 'Quality checks and handover sign-offs.', M.PRJ],
     ['capacity', 'Team Capacity', 'Workload visibility and planned team seats.', M.PRJ],
-    ['deals_sow', 'Scope of Work', 'Scopes of work and change requests per project.', M.PRJ],
     ['deals_templates', 'Project Templates', 'Reusable project and task templates.', M.PRJ],
   ]],
   ['Finance & Accounts', 'money', [
@@ -131,8 +130,23 @@ export const PAGES: OsPage[] = GROUPS.flatMap(([group, icon, list]) => list.map(
 export const NAV_GROUPS = GROUPS.map(([key, icon]) => ({ key, icon }));
 export const pageById = (id: string) => PAGES.find((p) => p.id === id);
 
-/** Old screen ids that still exist inside the app. */
-export const ALIASES: Record<string, string> = { dashboard: 'founder', owner_desk: 'founder', hr_desk: 'people-overview', pm_desk: 'ops-dashboard', employee_desk: 'my-dashboard', crm: 'leads', deals_settings: 'deals_quotations', inbox: 'communication', communication: 'communication' };
+/** Route aliases preserving legacy URLs, bookmarks, and canonical kebab-case routing. */
+export const ALIASES: Record<string, string> = {
+  dashboard: 'founder',
+  owner_desk: 'founder',
+  hr_desk: 'people-overview',
+  pm_desk: 'ops-dashboard',
+  employee_desk: 'my-dashboard',
+  crm: 'leads',
+  deals_settings: 'deals_quotations',
+  inbox: 'communication',
+  communication: 'communication',
+  'deals-quotations': 'deals_quotations',
+  quotations: 'deals_quotations',
+  'client-reimbursements': 'client_reimbursements',
+  'hr-payroll': 'hr_payroll',
+  'payroll-register': 'hr_payroll',
+};
 
 // ---------------- roles ----------------
 export const OS_ROLES: { id: string; label: string; reports: string }[] = [
@@ -206,13 +220,13 @@ export const FIELD_MODULE_KEY = 'paa_x_os_modules';
 export const fieldModuleOn = () => { try { return (JSON.parse(localStorage.getItem(FIELD_MODULE_KEY) || '{}') || {}).field !== false; } catch { return true; } };
 /** Default screens per role (prototype "allowed" lists). Founder / Owner see everything. */
 export const ROLE_PAGES: Record<string, string[]> = {
-  manager: ['ops-dashboard', 'approvals', 'sales-overview', 'leads', 'pipeline', 'lead-profile', 'followups', 'inbox', 'proposals', 'deals_quotations', 'lost', 'clients', 'client-profile', 'onboarding', 'services', 'deals_agreements', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_sow', 'deals_templates', 'employees', 'sales-report', 'team-report', ...FIELD],
+  manager: ['ops-dashboard', 'approvals', 'sales-overview', 'leads', 'pipeline', 'lead-profile', 'followups', 'inbox', 'proposals', 'deals_quotations', 'lost', 'clients', 'client-profile', 'onboarding', 'services', 'deals_agreements', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_templates', 'employees', 'sales-report', 'team-report', ...FIELD],
   hr: ['approvals', 'people-overview', 'employees', 'employee-profile', 'recruitment', 'incidents', 'hr_onboarding', 'hr_payroll', 'document_center', 'templates', 'document-builder', 'signatures'],
   finance: ['approvals', 'clients', 'finance_desk', 'billing', 'invoice-builder', 'payments', 'receivables', 'expenses', 'vendors', 'hr_payroll', 'business_finance', 'deals_installments', 'client_reimbursements', 'document_center', 'templates', 'document-builder', 'signatures', 'archives'],
   sales_manager: ['sales-overview', 'leads', 'pipeline', 'lead-profile', 'followups', 'inbox', 'proposals', 'deals_quotations', 'lost', 'clients', 'client-profile', 'onboarding', 'deals_agreements', 'sales-report', ...FIELD],
   sales_executive: ['leads', 'pipeline', 'lead-profile', 'followups', 'inbox', 'proposals', ...FIELD],
-  operations_manager: ['ops-dashboard', 'approvals', 'clients', 'client-profile', 'onboarding', 'services', 'deals_agreements', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_sow', 'deals_templates', 'team-report'],
-  project_manager: ['approvals', 'clients', 'client-profile', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_sow', 'deals_templates', 'document_center', 'team-report'],
+  operations_manager: ['ops-dashboard', 'approvals', 'clients', 'client-profile', 'onboarding', 'services', 'deals_agreements', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_templates', 'team-report'],
+  project_manager: ['approvals', 'clients', 'client-profile', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_templates', 'document_center', 'team-report'],
   client_relationship_manager: ['leads', 'lead-profile', 'followups', 'inbox', 'clients', 'client-profile', 'onboarding', 'deals_agreements', 'projects', 'project-profile', 'task_operations', 'deliverables'],
   team_leader: ['projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'deliverables', 'capacity', 'team-report'],
   employee: [...FIELD],
@@ -226,7 +240,7 @@ export const ROLE_PAGES: Record<string, string[]> = {
   sales_team_leader: ['tl-dashboard', 'sales-overview', 'leads', 'pipeline', 'lead-profile', 'followups', 'inbox', 'proposals', 'deals_quotations', 'lost', 'clients', 'client-profile', 'sales-report', 'team-report', ...FIELD],
   telecaller: ['leads', 'pipeline', 'lead-profile', 'followups', 'inbox'],
   client_support_executive: ['clients', 'client-profile', 'inbox', 'projects', 'project-profile', 'deliverables'],
-  project_coordinator: ['ops-dashboard', 'clients', 'client-profile', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_sow', 'deals_templates', 'team-report'],
+  project_coordinator: ['ops-dashboard', 'clients', 'client-profile', 'projects', 'project-profile', 'task_operations', 'creative', 'content-calendar', 'campaigns', 'deliverables', 'capacity', 'deals_templates', 'team-report'],
   consultant: ['projects', 'deliverables'],
   vendor: [],
 };

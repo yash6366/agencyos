@@ -242,7 +242,13 @@ function MainApp() {
             {allowed && activeTab === 'hr_payroll' && <HrPayrollModule key="hr_payroll" initialTab="payroll" />}
             {allowed && activeTab === 'document_center' && <DocumentCenter />}
             {allowed && activeTab === 'business_finance' && <FinanceBook />}
-            {allowed && activeTab.startsWith('deals_') && <DealsModule key={activeTab} initialTab={activeTab.slice(6) as any} />}
+            {allowed && activeTab.startsWith('deals_') && (
+              <DealsModule
+                key={activeTab}
+                initialTab={activeTab.slice(6) as any}
+                onCreateQuotation={() => openAddModal('quotation')}
+              />
+            )}
             {allowed && (activeTab === 'billing' || activeTab === 'invoices') && (
               <SalesBillingModule
                 only="invoices"
