@@ -20,15 +20,21 @@ export const USE_SSL = /^(1|true|yes|require)$/i.test(E.DB_SSL || '') || /supaba
 export const SSL = USE_SSL ? { rejectUnauthorized: false } : undefined;
 
 const rawUrl = (E.DATABASE_URL || '').trim();
-const connectionString = rawUrl ? rawUrl.replace(/[?&]sslmode=[^&]*/, '') : null;
+let connectionString = rawUrl ? rawUrl.replace(/[?&]sslmode=[^&]*/, '') : null;
+
+// Automatically route Supabase pooler hosts through Transaction Mode (port 6543)
+// to prevent PgBouncer session mode connection exhaustion (EMAXCONNSESSION)
+if (connectionString && /pooler\.supabase\.com:5432/i.test(connectionString)) {
+  connectionString = connectionString.replace(':5432', ':6543');
+}
 
 const poolConfig = connectionString
-  ? { connectionString, ssl: SSL, max: IS_VERCEL ? 3 : 10 }
-  : { ...DB_CONFIG, ssl: SSL, max: IS_VERCEL ? 3 : 10 };
+  ? { connectionString, ssl: SSL, max: IS_VERCEL ? 3 : 8 }
+  : { ...DB_CONFIG, ssl: SSL, max: IS_VERCEL ? 3 : 8 };
 
 export const pool = new pg.Pool({
   ...poolConfig,
-  idleTimeoutMillis: IS_VERCEL ? 2000 : 30000,
+  idleTimeoutMillis: IS_VERCEL ? 2000 : 15000,
   connectionTimeoutMillis: IS_VERCEL ? 15000 : 10000,
 });
 
