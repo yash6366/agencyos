@@ -44,6 +44,7 @@ export const GlobalSearchModal: React.FC<{ isOpen: boolean; onClose: () => void 
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
 
   // Load recent searches
   useEffect(() => {
@@ -78,11 +79,25 @@ export const GlobalSearchModal: React.FC<{ isOpen: boolean; onClose: () => void 
     }
   };
 
-  // Focus input when opened
+  // Focus input when opened and capture previous active trigger for restoration on close
   useEffect(() => {
     if (isOpen) {
+      previousActiveRef.current = (document.activeElement as HTMLElement) || null;
       setTimeout(() => inputRef.current?.focus(), 50);
       setSelectedIndex(0);
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prev;
+        const trigger = previousActiveRef.current;
+        if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+          requestAnimationFrame(() => {
+            if (document.contains(trigger)) {
+              trigger.focus();
+            }
+          });
+        }
+      };
     } else {
       setQuery('');
       setResults([]);
@@ -271,6 +286,9 @@ export const GlobalSearchModal: React.FC<{ isOpen: boolean; onClose: () => void 
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Search (Ctrl+K)"
       style={{
         position: 'fixed',
         inset: 0,

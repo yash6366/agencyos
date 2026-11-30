@@ -11,7 +11,7 @@ import { DataTable, Pill, Panel, Rows, Kpi, Notice, OsModal, FormGrid, toast, in
 import { useAlerts, useApprovalQueue, useCalendarEvents, useFinRequests, useFollowLog, useLostReasons, useWeekly, useRecords, newFinRequest, CalEvent } from './osData';
 import { MODULES, OS_ROLES, DEFAULT_MATRIX, OS_PERM_KEY, readMatrix, osCanAccess, roleLabel, SERVICES, TEAM_LEADS, FULL_ACCESS, isStaffRole } from './osConfig';
 import { RecordPage, RECORDS } from './OsRecords';
-import { GoogleCalendarModal } from '../components/GoogleCalendarModal';
+const GoogleCalendarModal = React.lazy(() => import('../components/GoogleCalendarModal').then(m => ({ default: m.GoogleCalendarModal })));
 
 const useSel = (key: string, first?: string) => {
   const [v, setV] = useState<string>(() => sessionStorage.getItem('paa_x_os_sel_' + key) || first || '');
@@ -92,7 +92,11 @@ export const CalendarPage: React.FC = () => {
         </button>
       </div>
       <CalendarView events={useCalendarEvents()} />
-      <GoogleCalendarModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />
+      {modalOpen && (
+        <React.Suspense fallback={null}>
+          <GoogleCalendarModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />
+        </React.Suspense>
+      )}
     </>
   );
 };

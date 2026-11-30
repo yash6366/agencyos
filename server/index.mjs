@@ -22,6 +22,8 @@ import { runMigrations } from './migrate.mjs';
 
 import { pool, getDbDiagnostics } from './db.mjs';
 
+const ip = getClientIp;
+
 import { createRequire } from 'module';
 const D = createRequire(import.meta.url)('./defaults.json'); // AGENCYOS_VERCEL
 const M = D.M;
@@ -251,44 +253,6 @@ async function auth(req, res, next) {
 // ---------------------------------------------------------------- app
 const app = express();
 
-// In-memory sliding window rate limiter for general API & auth endpoints
-const rateLimitMap = new Map();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 120; // 120 req/min for general API
-const MAX_AUTH_REQUESTS_PER_WINDOW = 15; // 15 req/min for auth routes
-
-function applyRateLimit(limit = MAX_REQUESTS_PER_WINDOW) {
-  return (req, res, next) => {
-    const key = `${ip(req)}_${req.path}`;
-    const now = Date.now();
-    const clientData = rateLimitMap.get(key) || { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
-
-    if (now > clientData.resetAt) {
-      clientData.count = 0;
-      clientData.resetAt = now + RATE_LIMIT_WINDOW_MS;
-    }
-
-    clientData.count++;
-    rateLimitMap.set(key, clientData);
-
-    // Housekeeping: purge entries older than 2 hours periodically
-    if (rateLimitMap.size > 10000) {
-      for (const [k, v] of rateLimitMap.entries()) {
-        if (now > v.resetAt) rateLimitMap.delete(k);
-      }
-    }
-
-    res.setHeader('X-RateLimit-Limit', limit);
-    res.setHeader('X-RateLimit-Remaining', Math.max(0, limit - clientData.count));
-    res.setHeader('X-RateLimit-Reset', Math.ceil(clientData.resetAt / 1000));
-
-    if (clientData.count > limit) {
-      return res.status(429).json({ error: 'Too many requests. Please slow down and try again later.' });
-    }
-    next();
-  };
-}
-
 // P1-01 & P1-02: Security Headers & Explicit CORS Configuration
 app.use((req, res, next) => {
   const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(s => s.trim());
@@ -408,7 +372,6 @@ app.use(async (req, res, next) => {
     res.status(503).json({ error: 'Database not reachable: ' + e.message });
   }
 });
-const ip = (req) => (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
 
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 async function status() {

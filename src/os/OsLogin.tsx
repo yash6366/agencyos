@@ -245,7 +245,7 @@ export const OsLogin: React.FC = () => {
   };
 
   return (
-    <div className="login-screen">
+    <main className="login-screen" id="main-content" tabIndex={-1}>
       {/* ----------------- BRANDING HERO (LEFT PANEL) ----------------- */}
       <div className="login-left">
         <div className="login-left-glow" aria-hidden="true" />
@@ -599,6 +599,6 @@ export const OsLogin: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

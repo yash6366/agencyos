@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "agencyos",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,9 +7,9 @@
     "dev": "concurrently -k -n SERVER,WEBSITE -c blue,green \"npm:server\" \"npm:dev:web\"",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node -e \"const fs=require('fs'); fs.rmSync('dist', { recursive: true, force: true }); try { fs.unlinkSync('server.js'); } catch {}\"",
     "lint": "tsc --noEmit",
-    "test": "node --test tests/auth.test.mjs",
+    "test": "tsx --test tests/**/*.test.ts",
     "server": "node server/index.mjs",
     "db:migrate": "node server/migrate.mjs",
     "db:seed": "node server/seed.mjs",

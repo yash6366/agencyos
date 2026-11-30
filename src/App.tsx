@@ -48,39 +48,6 @@ const ModuleFallback = () => (
     Loading enterprise module...
   </div>
 );
-import {
-  LayoutDashboard,
-  Users,
-  CalendarCheck,
-  CalendarDays,
-  UserCheck,
-  Building2,
-  FileText,
-  FileCheck,
-  Briefcase,
-  CheckSquare,
-  ListTodo,
-  Receipt,
-  CreditCard,
-  DollarSign,
-  MapPin,
-  ShieldAlert,
-  Settings,
-  Sun,
-  Moon,
-  Bell,
-  LogOut,
-  LogIn,
-  ChevronDown,
-  ChevronRight,
-  Menu,
-  X,
-  Shield,
-  CheckCircle,
-  Clock,
-  Sparkles,
-  ArrowRight
-} from 'lucide-react';
 import { UserRole } from './types';
 import { installExportGuard, setExportCtx } from './os/osP25';
 import './os/osP26';
@@ -196,6 +163,9 @@ function MainApp() {
 
   return (
     <div className="app">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <OsSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -208,7 +178,7 @@ function MainApp() {
           onOpenSearch={() => setSearchOpen(true)}
           onOpenCalendar={() => setCalendarOpen(true)}
         />
-        <main className="page">
+        <main className="page" id="main-content" tabIndex={-1}>
           <OsHeader />
           <HubTabs />
           {!allowed && <div className="notice"><b>This screen is not available for your role.</b>&nbsp;Ask the Founder to switch it ON in the Permission Matrix.</div>}

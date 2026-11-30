@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Client, Task } from '../types';
@@ -10,17 +10,101 @@ const label = 'block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 tex
 export const cleanMobile = (v: string) => v.replace(/[^\d+]/g, '');
 export const isValidMobile = (v?: string) => !v || /^(\+?91)?[6-9]\d{9}$/.test(cleanMobile(v));
 
-const Shell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => (
-  <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto animate-in fade-in duration-150" onMouseDown={onClose}>
-    <div className="w-full max-w-2xl mt-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden" onMouseDown={e => e.stopPropagation()}>
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40">
-        <h3 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">{title}</h3>
-        <button onClick={onClose} className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"><X className="w-4 h-4" /></button>
+const Shell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    previousActiveRef.current = (document.activeElement as HTMLElement) || null;
+    return () => {
+      const trigger = previousActiveRef.current;
+      if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+        requestAnimationFrame(() => {
+          if (document.contains(trigger)) {
+            trigger.focus();
+          }
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => !el.closest('[aria-hidden="true"]'));
+
+    if (focusable.length > 0) {
+      focusable[0].focus();
+    } else {
+      dialog.focus();
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const currentFocusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.closest('[aria-hidden="true"]'));
+      if (currentFocusable.length === 0) { e.preventDefault(); return; }
+      const first = currentFocusable[0];
+      const last = currentFocusable[currentFocusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || document.activeElement === dialog) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.addEventListener('keydown', handleKeyDown);
+    return () => {
+      dialog.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto animate-in fade-in duration-150"
+      onMouseDown={onClose}
+    >
+      <div className="w-full max-w-2xl mt-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden" onMouseDown={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40">
+          <h3 id={titleId} className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">{title}</h3>
+          <button
+            onClick={onClose}
+            aria-label="Close dialog"
+            title="Close dialog (Esc)"
+            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-6">{children}</div>
       </div>
-      <div className="p-6">{children}</div>
     </div>
-  </div>
-);
+  );
+};
 
 export const ClientEditModal: React.FC<{ client: Client; onClose: () => void }> = ({ client, onClose }) => {
   const { updateClient, employees } = useApp();

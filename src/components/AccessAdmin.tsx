@@ -48,7 +48,7 @@ const ChangePassword: React.FC<{ onDone?: () => void; forced?: boolean }> = ({ o
         aria-hidden="true"
         readOnly
       />
-      {forced && <p className="text-xs text-amber-600 font-semibold">You are using a temporary password. Please set your own password now.</p>}
+      {forced && <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold">You are using a temporary password. Please set your own password now.</p>}
       <Field label="Current password">
         <input
           type="password"
@@ -178,7 +178,7 @@ export const AccessAdmin: React.FC = () => {
                       {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                     </select>) : ROLE_LABEL[e.role] || e.role}</td>
                   <td className={td}><Badge v={e.status === 'inactive' ? 'inactive' : 'active'} /></td>
-                  <td className={td}>{!c ? <span className="text-amber-600">Temporary</span> : c.mustChange ? <span className="text-amber-600">Reset - must change</span> : <span className="text-emerald-600">Set {c.updatedAt}</span>}</td>
+                  <td className={td}>{!c ? <span className="text-amber-700 dark:text-amber-300 font-medium">Temporary</span> : c.mustChange ? <span className="text-amber-700 dark:text-amber-300 font-medium">Reset - must change</span> : <span className="text-emerald-600">Set {c.updatedAt}</span>}</td>
                   <td className={td}>{last?.at || '-'}</td>
                   <td className={td}><div className="flex flex-wrap gap-1">
                     <button className={btnGhost} onClick={() => { if (confirm(`Reset password for ${e.name}?`)) resetPassword(e.id); }}>Reset password</button>
@@ -236,7 +236,7 @@ export const AccessAdmin: React.FC = () => {
               const roles = effectiveAccess(k, perm);
               const changed = Array.isArray(perm[k]);
               return (
-              <tr key={k} className="border-t border-slate-100 dark:border-slate-800"><td className={td}>{k.replace(/_/g, ' ')}{changed && <span className="ml-2 text-[9px] uppercase tracking-wider font-bold text-amber-600">changed</span>}</td>
+              <tr key={k} className="border-t border-slate-100 dark:border-slate-800"><td className={td}>{k.replace(/_/g, ' ')}{changed && <span className="ml-2 text-[9px] uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300">changed</span>}</td>
                 {ROLES.map((r) => {
                   const locked = r === 'super_admin' || LOCKED_TABS.includes(k);
                   const on = locked ? defaultAccess(k).includes(r) : roles.includes(r);

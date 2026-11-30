@@ -1,0 +1,183 @@
+{
+  "timestamp": "2026-11-29T20:41:38.529Z",
+  "viewports": [
+    {
+      "stage": "login",
+      "name": "viewport_320x568_mobile_se",
+      "width": 320,
+      "height": 568,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_320x568_mobile_se_login.png",
+      "size": 119865
+    },
+    {
+      "stage": "login",
+      "name": "viewport_375x812_iphone_14",
+      "width": 375,
+      "height": 812,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_375x812_iphone_14_login.png",
+      "size": 131613
+    },
+    {
+      "stage": "login",
+      "name": "viewport_430x932_iphone_pro_max",
+      "width": 430,
+      "height": 932,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_430x932_iphone_pro_max_login.png",
+      "size": 151476
+    },
+    {
+      "stage": "login",
+      "name": "viewport_768x1024_ipad_portrait",
+      "width": 768,
+      "height": 1024,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_768x1024_ipad_portrait_login.png",
+      "size": 250368
+    },
+    {
+      "stage": "login",
+      "name": "viewport_1024x768_ipad_landscape",
+      "width": 1024,
+      "height": 768,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1024x768_ipad_landscape_login.png",
+      "size": 385622
+    },
+    {
+      "stage": "login",
+      "name": "viewport_1366x768_laptop_hd",
+      "width": 1366,
+      "height": 768,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1366x768_laptop_hd_login.png",
+      "size": 455436
+    },
+    {
+      "stage": "login",
+      "name": "viewport_1440x900_desktop_standard",
+      "width": 1440,
+      "height": 900,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1440x900_desktop_standard_login.png",
+      "size": 550175
+    },
+    {
+      "stage": "login",
+      "name": "viewport_1920x1080_desktop_fhd",
+      "width": 1920,
+      "height": 1080,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1920x1080_desktop_fhd_login.png",
+      "size": 780854
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_320x568_mobile_se",
+      "width": 320,
+      "height": 568,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_320x568_mobile_se_dashboard.png",
+      "size": 23940
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_375x812_iphone_14",
+      "width": 375,
+      "height": 812,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_375x812_iphone_14_dashboard.png",
+      "size": 37606
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_430x932_iphone_pro_max",
+      "width": 430,
+      "height": 932,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_430x932_iphone_pro_max_dashboard.png",
+      "size": 45667
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_768x1024_ipad_portrait",
+      "width": 768,
+      "height": 1024,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_768x1024_ipad_portrait_dashboard.png",
+      "size": 58374
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_1024x768_ipad_landscape",
+      "width": 1024,
+      "height": 768,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1024x768_ipad_landscape_dashboard.png",
+      "size": 104527
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_1366x768_laptop_hd",
+      "width": 1366,
+      "height": 768,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1366x768_laptop_hd_dashboard.png",
+      "size": 116486
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_1440x900_desktop_standard",
+      "width": 1440,
+      "height": 900,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1440x900_desktop_standard_dashboard.png",
+      "size": 126115
+    },
+    {
+      "stage": "dashboard",
+      "name": "viewport_1920x1080_desktop_fhd",
+      "width": 1920,
+      "height": 1080,
+      "file": "D:\\Projects\\agencyos\\screenshots\\viewport_1920x1080_desktop_fhd_dashboard.png",
+      "size": 149147
+    }
+  ],
+  "axe": {
+    "login": {
+      "passes": 31,
+      "violations": [],
+      "incomplete": 1
+    },
+    "dashboard": {
+      "passes": 45,
+      "violations": [],
+      "incomplete": 1
+    }
+  },
+  "workflows": {
+    "skipLink": {
+      "tag": "INPUT",
+      "className": "login-input",
+      "text": "",
+      "href": null,
+      "visible": true
+    },
+    "login": {
+      "authenticated": true,
+      "user": "rajesh.sharma@priorityadsagency.com",
+      "role": "super_admin",
+      "headerTitle": "Founder Command Center"
+    },
+    "search": {
+      "opened": true,
+      "inputFocused": true,
+      "focusRestored": true
+    },
+    "datatable": {
+      "tablePresent": true,
+      "headersCount": 7,
+      "firstHeader": "SEVERITY\n⇅",
+      "initialSort": "none",
+      "sortedOnKey": "ascending"
+    }
+  },
+  "performance": {
+    "dnsMs": 0,
+    "tcpMs": 0,
+    "ttfbMs": 2.7999999821186066,
+    "downloadMs": 0.7000000178813934,
+    "domInteractiveMs": 23,
+    "domContentLoadedMs": 105,
+    "loadTimeMs": 107,
+    "firstPaintMs": 120,
+    "firstContentfulPaintMs": 516
+  }
+}

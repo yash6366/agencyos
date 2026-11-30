@@ -1,5 +1,5 @@
 // AGENCYOS_V3_OS: enterprise shared building blocks (cards, KPIs, pills, tables, modal, toast, empty state, skeleton)
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useId, useState } from 'react';
 import { Icon } from './icons';
 
 export const statusClass = (s: string) =>
@@ -174,7 +174,7 @@ export const Panel: React.FC<{
 }> = ({ title, right, children, style, className }) => (
   <div className={`card panel ${className || ''}`} style={style}>
     <div className="panel-title">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {right}
     </div>
     {children}
@@ -307,9 +307,57 @@ export function DataTable<T>({
   const [q, setQ] = useState('');
   const [f, setF] = useState('All');
   const [page, setPage] = useState(0);
+  const [sortCol, setSortCol] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   const text = (r: T) => cols.map((c) => (c.s ? c.s(r) : String(c.v(r) ?? ''))).join(' ').toLowerCase();
-  const list = rows.filter((r) => (!q || text(r).includes(q.toLowerCase())) && (f === 'All' || text(r).includes(f.toLowerCase())));
+  let list = rows.filter((r) => (!q || text(r).includes(q.toLowerCase())) && (f === 'All' || text(r).includes(f.toLowerCase())));
+
+  const handleSort = (colHeader: string) => {
+    if (sortCol === colHeader) {
+      if (sortDir === 'asc') {
+        setSortDir('desc');
+      } else {
+        setSortCol(null);
+        setSortDir('asc');
+      }
+    } else {
+      setSortCol(colHeader);
+      setSortDir('asc');
+    }
+  };
+
+  if (sortCol) {
+    const targetCol = cols.find((c) => c.h === sortCol);
+    if (targetCol) {
+      list = [...list].sort((a, b) => {
+        const valA = targetCol.s ? targetCol.s(a) : String(targetCol.v(a) ?? '');
+        const valB = targetCol.s ? targetCol.s(b) : String(targetCol.v(b) ?? '');
+
+        // 1. Numeric / Currency (₹, $, commas, etc.)
+        const cleanA = valA.replace(/[₹$,\s]/g, '');
+        const cleanB = valB.replace(/[₹$,\s]/g, '');
+        const numA = parseFloat(cleanA);
+        const numB = parseFloat(cleanB);
+        if (!isNaN(numA) && !isNaN(numB) && !isNaN(Number(cleanA)) && !isNaN(Number(cleanB))) {
+          return sortDir === 'asc' ? numA - numB : numB - numA;
+        }
+
+        // 2. Date parsing (ISO dates, YYYY-MM-DD, etc.)
+        const timeA = Date.parse(valA);
+        const timeB = Date.parse(valB);
+        if (!isNaN(timeA) && !isNaN(timeB) && isNaN(Number(valA)) && valA.length >= 8) {
+          return sortDir === 'asc' ? timeA - timeB : timeB - timeA;
+        }
+
+        // 3. Natural alphanumeric text sort
+        return sortDir === 'asc'
+          ? valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' })
+          : valB.localeCompare(valA, undefined, { numeric: true, sensitivity: 'base' });
+      });
+    }
+  }
+
   const per = 25;
   const pages = Math.max(1, Math.ceil(list.length / per));
   const pg = Math.min(page, pages - 1);
@@ -362,7 +410,33 @@ export function DataTable<T>({
           <thead>
             <tr>
               {cols.map((c) => (
-                <th key={c.h} scope="col">{c.h}</th>
+                <th
+                  key={c.h}
+                  scope="col"
+                  role="columnheader"
+                  tabIndex={0}
+                  onClick={() => handleSort(c.h)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSort(c.h);
+                    }
+                  }}
+                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                  aria-sort={sortCol === c.h ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  title={`Sort by ${c.h} (Enter or Space to sort)`}
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span>{c.h}</span>
+                    {sortCol === c.h ? (
+                      <span aria-hidden="true" style={{ fontSize: 10, color: '#1D4ED8', fontWeight: 700 }}>
+                        {sortDir === 'asc' ? '▲' : '▼'}
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.35 }}>⇅</span>
+                    )}
+                  </div>
+                </th>
               ))}
               {actions && <th scope="col" style={{ textAlign: 'right' }}>Action</th>}
             </tr>
@@ -442,37 +516,122 @@ export const OsModal: React.FC<{
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
-}> = ({ title, onClose, children, footer, wide }) => (
-  <div
-    className="modal-backdrop"
-    onClick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-    role="presentation"
-  >
+}> = ({ title, onClose, children, footer, wide }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+
+  // Capture active trigger element on mount and restore on unmount (WCAG 2.4.3 Focus Order)
+  useEffect(() => {
+    previousActiveRef.current = (document.activeElement as HTMLElement) || null;
+    return () => {
+      const trigger = previousActiveRef.current;
+      if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+        requestAnimationFrame(() => {
+          if (document.contains(trigger)) {
+            trigger.focus();
+          }
+        });
+      }
+    };
+  }, []);
+
+  // Enterprise accessibility: close on Escape key + focus trap (WCAG 2.1 F79)
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    // Set initial focus: first interactive element or dialog itself
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => !el.closest('[aria-hidden="true"]'));
+
+    if (focusable.length > 0) {
+      focusable[0].focus();
+    } else {
+      dialog.focus();
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      // Focus trap: keep focus inside the active modal
+      const currentFocusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.closest('[aria-hidden="true"]'));
+
+      if (currentFocusable.length === 0) { e.preventDefault(); return; }
+      const first = currentFocusable[0];
+      const last = currentFocusable[currentFocusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || document.activeElement === dialog) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    dialog.addEventListener('keydown', handleKeyDown);
+    return () => dialog.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  // Prevent background scroll when dialog is mounted
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  return (
     <div
-      className="modal"
-      style={wide ? { width: 'min(820px, 100%)' } : undefined}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="presentation"
     >
-      <div className="modal-top">
-        <b>{title}</b>
-        <button
-          className="top-icon"
-          style={{ width: 28, height: 28, borderRadius: 6 }}
-          onClick={onClose}
-          aria-label="Close dialog"
-        >
-          <Icon name="x" size={15} />
-        </button>
+      <div
+        ref={dialogRef}
+        className="modal"
+        style={wide ? { width: 'min(820px, 100%)' } : undefined}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+      >
+        <div className="modal-top">
+          <b id={titleId}>{title}</b>
+          <button
+            className="top-icon"
+            style={{ width: 28, height: 28, borderRadius: 6 }}
+            onClick={onClose}
+            aria-label="Close dialog"
+            title="Close dialog (Esc)"
+          >
+            <Icon name="x" size={15} />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
       </div>
-      <div className="modal-body">{children}</div>
-      {footer && <div className="modal-footer">{footer}</div>}
     </div>
-  </div>
-);
+  );
+};
 
 // ---- toast notification ----
 interface ToastItem {
@@ -493,19 +652,45 @@ export const ToastHost: React.FC = () => {
       setCurrent(item);
       window.setTimeout(() => {
         setCurrent((prev) => (prev?.id === item.id ? null : prev));
-      }, 3200);
+      }, 3500);
     };
   }, []);
 
   if (!current) return null;
 
   return (
-    <div className="toast" role="alert" aria-live="assertive">
+    <div
+      className={`toast toast-${current.type || 'info'}`}
+      role="alert"
+      aria-live="assertive"
+      onClick={() => setCurrent(null)}
+      title="Click to dismiss"
+      style={{ cursor: 'pointer' }}
+    >
       <Icon
-        name={current.type === 'error' ? 'alertCircle' : 'check'}
+        name={current.type === 'error' ? 'alertCircle' : current.type === 'success' ? 'check' : 'info'}
         size={16}
       />
-      <span>{current.msg}</span>
+      <span style={{ flex: 1 }}>{current.msg}</span>
+      <button
+        style={{
+          background: 'transparent',
+          border: 'none',
+          color: 'inherit',
+          padding: 0,
+          cursor: 'pointer',
+          display: 'flex',
+          alignItems: 'center',
+          opacity: 0.75,
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          setCurrent(null);
+        }}
+        aria-label="Dismiss notification"
+      >
+        <Icon name="x" size={13} />
+      </button>
     </div>
   );
 };

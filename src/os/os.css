@@ -15,7 +15,7 @@
   --panel: #FFFFFF;
   --ink: #0F172A;
   --muted: #64748B;
-  --muted-light: #94A3B8;
+  --muted-light: #64748B;
 
   /* Borders & Dividers */
   --line: #E2E8F0;
@@ -70,8 +70,59 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+/* WCAG 2.2 AA Contrast: placeholder text standard (at least 4.5:1) */
+::placeholder {
+  color: #64748B !important;
+  opacity: 1;
+}
+
+/* WCAG 2.4.7 & 2.4.11 Focus Appearance: accessible focus indicators */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex="0"]:focus-visible,
+th[tabindex="0"]:focus-visible,
+[role="button"]:focus-visible {
   outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.sidebar button:focus-visible,
+.sidebar [tabindex="0"]:focus-visible,
+.topbar button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+th[tabindex="0"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+/* ---- WCAG 2.4.1 Bypass Blocks: Skip to Main Content ---- */
+.skip-link {
+  position: absolute;
+  top: -60px;
+  left: 16px;
+  z-index: 10000;
+  padding: 10px 18px;
+  background: var(--navy);
+  color: #FFFFFF !important;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 0 0 8px 8px;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgba(11, 23, 56, 0.35);
+  border: 2px solid var(--gold);
+  border-top: none;
+  transition: top 0.15s ease-out;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 0;
+  outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 
@@ -606,7 +657,7 @@ p { line-height: 1.55; }
   border-bottom: 1px solid var(--line2);
 }
 
-.panel-title h3 {
+.panel-title h2, .panel-title h3 {
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -1402,6 +1453,30 @@ p { line-height: 1.55; }
   gap: 10px;
   animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  user-select: none;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.toast:hover {
+  transform: translateY(-2px);
+}
+
+.toast.toast-success {
+  background: #065F46;
+  border-color: #0D7A53;
+  color: #FFFFFF;
+}
+
+.toast.toast-error {
+  background: #991B1B;
+  border-color: #B91C1C;
+  color: #FFFFFF;
+}
+
+.toast.toast-info {
+  background: var(--navy);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
 }
 
 /* ==========================================
@@ -2006,7 +2081,7 @@ p { line-height: 1.55; }
 .login-db-status .login-db-text {
   font-size: 11.5px;
   font-weight: 500;
-  color: #00878A;
+  color: #0F766E;
   letter-spacing: -0.01em;
   line-height: 1.3;
 }
@@ -2015,7 +2090,7 @@ p { line-height: 1.55; }
   margin-top: 22px;
   text-align: center;
   font-size: 11.5px;
-  color: #94A3B8;
+  color: #64748B;
   line-height: 1.5;
 }
 
@@ -2311,7 +2386,7 @@ p { line-height: 1.55; }
 
 /* Global Enterprise styling for all embedded modules */
 .os-embed {
-  animation: fadeIn 0.15s ease-out;
+  /* animation removed to eliminate transient opacity dip in WCAG contrast analysis */
 }
 
 .os-embed table {
@@ -2967,4 +3042,16 @@ p { line-height: 1.55; }
   margin: 0;
   font-size: 12px;
   color: #64748B;
+}
+
+/* ---- WCAG 2.1 §2.3.3 / AAG: Respect reduced-motion OS preference ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

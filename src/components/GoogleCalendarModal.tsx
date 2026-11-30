@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Icon } from '../os/icons';
 import { authFetch } from '../lib/auth';
@@ -23,6 +23,8 @@ export interface SyncLog {
 
 export const GoogleCalendarModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { currentUser } = useApp();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<GoogleCalendarStatus>({
     connected: false,
     email: null,
@@ -63,6 +65,74 @@ export const GoogleCalendarModal: React.FC<{ isOpen: boolean; onClose: () => voi
       setSuccessMsg(null);
     }
   }, [isOpen]);
+
+  // Enterprise accessibility: focus management, close on Escape key, focus trapping, and background scroll locking
+  useEffect(() => {
+    if (!isOpen) return;
+
+    previousActiveRef.current = (document.activeElement as HTMLElement) || null;
+
+    const dialog = dialogRef.current;
+    if (dialog) {
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.closest('[aria-hidden="true"]'));
+
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        dialog.focus();
+      }
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+
+      const currentFocusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.closest('[aria-hidden="true"]'));
+
+      if (currentFocusable.length === 0) { e.preventDefault(); return; }
+      const first = currentFocusable[0];
+      const last = currentFocusable[currentFocusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || document.activeElement === dialogRef.current) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prev;
+      const trigger = previousActiveRef.current;
+      if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+        requestAnimationFrame(() => {
+          if (document.contains(trigger)) {
+            trigger.focus();
+          }
+        });
+      }
+    };
+  }, [isOpen, onClose]);
 
   const handleConnect = async () => {
     setError(null);
@@ -140,6 +210,11 @@ export const GoogleCalendarModal: React.FC<{ isOpen: boolean; onClose: () => voi
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Google Calendar Two-Way Sync"
       style={{
         position: 'fixed',
         inset: 0,

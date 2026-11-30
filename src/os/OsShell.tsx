@@ -236,30 +236,38 @@ export const OsSidebar: React.FC<{
 
         {/* Sidebar Footer with Profile Trigger */}
         <div className="sidebar-bottom">
-          <div
-            className="account-chip hover-link"
-            onClick={onOpenProfile}
-            title="Click to view My Profile & Sessions"
-            style={{ cursor: 'pointer', padding: '6px 8px', borderRadius: 8, transition: 'background 0.15s' }}
-          >
-            <div className="avatar">{initials(currentUser.name)}</div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <b>{currentUser.name}</b>
-              <small>{roleLabel(currentRole)}</small>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div
+              className="account-chip hover-link"
+              onClick={onOpenProfile}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenProfile?.();
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              title="Click to view My Profile & Sessions"
+              style={{ cursor: 'pointer', padding: '6px 8px', borderRadius: 8, transition: 'background 0.15s', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}
+            >
+              <div className="avatar">{initials(currentUser.name)}</div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <b>{currentUser.name}</b>
+                <small>{roleLabel(currentRole)}</small>
+              </div>
             </div>
             <button
               className="top-icon"
               title="Sign out"
-              onClick={(e) => {
-                e.stopPropagation();
-                logout();
-              }}
-              style={{ width: 30, height: 30, borderRadius: 6 }}
+              aria-label="Sign out of AgencyOS"
+              onClick={logout}
+              style={{ width: 30, height: 30, borderRadius: 6, flexShrink: 0 }}
             >
               <Icon name="logout" size={14} />
             </button>
           </div>
-          <div className="tiny-note" style={{ marginTop: 8, color: '#94A3B8', fontSize: '11px', textAlign: 'center' }}>
+          <div className="tiny-note" style={{ marginTop: 8, color: '#475569', fontSize: '11px', textAlign: 'center' }}>
             AgencyOS Enterprise • {currentUser.employeeId}
           </div>
         </div>
@@ -333,7 +341,6 @@ export const OsTopbar: React.FC<{
             onClick={onOpenSearch}
             className="top-search-pill"
             title="Search enterprise records (Ctrl+K)"
-            aria-label="Search enterprise records"
           >
             <Icon name="search" size={14} />
             <span className="hide-mobile">Search AgencyOS...</span>

@@ -11,11 +11,31 @@ import { Printer, Download, X, CheckCircle, ShieldCheck, ArrowLeft } from 'lucid
 export const DocumentViewerModal: React.FC = () => {
   const { docPreview, closeDocument, company, employees } = useApp();
   const printRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+
   React.useEffect(() => {
+    if (!docPreview.isOpen) return;
+
+    previousActiveRef.current = (document.activeElement as HTMLElement) || null;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDocument(); };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [closeDocument]);
+
+    return () => {
+      window.removeEventListener('keydown', h);
+      document.body.style.overflow = prev;
+      const trigger = previousActiveRef.current;
+      if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+        requestAnimationFrame(() => {
+          if (document.contains(trigger)) {
+            trigger.focus();
+          }
+        });
+      }
+    };
+  }, [docPreview.isOpen, closeDocument]);
 
   if (!docPreview.isOpen || !docPreview.data) return null;
 
@@ -446,7 +466,13 @@ export const DocumentViewerModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) closeDocument(); }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={docPreview.title || 'Document Viewer'}
+      className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) closeDocument(); }}
+    >
       {/* Modal Dialog Card */}
       <div className="relative w-full max-w-4xl bg-white text-slate-900 rounded-xl shadow-2xl my-6 border border-slate-300">
 
@@ -505,7 +531,7 @@ export const DocumentViewerModal: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <h1 className="text-2xl font-black tracking-tight text-[#E5A31E] leading-none">
+                    <h1 className="text-2xl font-black tracking-tight text-[#B45309] leading-none">
                       PRIORITY
                     </h1>
                     <div className="flex items-center gap-1.5 my-1">
@@ -515,7 +541,7 @@ export const DocumentViewerModal: React.FC = () => {
                       </span>
                       <div className="h-[2px] w-4 bg-[#0050C8]"></div>
                     </div>
-                    <p className="text-xs italic text-[#E5A31E] font-medium tracking-wide">
+                    <p className="text-xs italic text-[#B45309] font-medium tracking-wide">
                       {company.tagline}
                     </p>
                   </div>

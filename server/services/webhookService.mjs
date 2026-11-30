@@ -16,7 +16,7 @@ export function verifyMetaWebhookSignature(payload, signature, secret) {
   const cleanSignature = signature.startsWith('sha256=') ? signature.slice(7) : signature;
   const expectedHash = crypto
     .createHmac('sha256', secret)
-    .update(typeof payload === 'string' ? payload : JSON.stringify(payload))
+    .update(Buffer.isBuffer(payload) ? payload : (typeof payload === 'string' ? payload : JSON.stringify(payload)))
     .digest('hex');
 
   // Use timingSafeEqual to protect against timing attacks
